@@ -83,7 +83,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
         setting(
             ui,
             "Remove the app",
-            "Click Reset everything on Home first, then uninstall it in the Windows settings.",
+            "This also puts your monitor settings back. Without the installer, click Reset everything on Home and delete the file.",
             |ui| {
                 if button(ui, "Open Windows settings", Kind::Normal).clicked() {
                     update::open("ms-settings:appsfeatures");
