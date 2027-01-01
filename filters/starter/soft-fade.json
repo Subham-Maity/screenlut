@@ -1,0 +1,12 @@
+{
+  "id": "soft-fade",
+  "name": "Soft Fade",
+  "about": "Gentle contrast and lifted blacks",
+  "contrast": -0.14,
+  "saturation": 0.88,
+  "fade": 0.045,
+  "shadows": [0.008, 0.004, 0.02],
+  "highlights": [0.0, -0.006, -0.03],
+  "clarity": -0.12,
+  "grain": 0.16
+}

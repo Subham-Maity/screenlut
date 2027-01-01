@@ -1,0 +1,10 @@
+{
+  "id": "deep-contrast",
+  "name": "Deep Contrast",
+  "about": "Dark blacks, bright lights, natural colours",
+  "contrast": 0.46,
+  "pivot": 0.47,
+  "saturation": 0.98,
+  "clarity": 0.28,
+  "vignette": 0.14
+}

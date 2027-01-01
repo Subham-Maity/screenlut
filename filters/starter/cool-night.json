@@ -1,0 +1,13 @@
+{
+  "id": "cool-night",
+  "name": "Cool Night",
+  "about": "Blue shadows, quiet colours, good for dark scenes",
+  "warmth": -0.26,
+  "contrast": 0.1,
+  "pivot": 0.4,
+  "saturation": 0.86,
+  "shadows": [-0.02, 0.005, 0.045],
+  "highlights": [-0.01, 0.0, 0.01],
+  "vignette": 0.22,
+  "grain": 0.1
+}
