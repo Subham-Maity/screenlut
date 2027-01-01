@@ -1,0 +1,63 @@
+//! Made-up values for pictures of the pages. Nothing here touches a monitor.
+
+use crate::display::{Control, Feature, Link, Monitor};
+use crate::ipc::{Method, Phase, Stats};
+use crate::state::{FilterState, Settings, Snapshot};
+
+fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
+    let control = |value, max| Control { value, max, locked: false };
+    Monitor {
+        key: display.into(),
+        name: name.into(),
+        display: display.into(),
+        primary,
+        width: if primary { 2560 } else { 1920 },
+        height: if primary { 1440 } else { 1080 },
+        refresh,
+        hdr_supported: primary,
+        link: Link::Ready,
+        controls: [
+            (Feature::Brightness, control(62, 100)),
+            (Feature::Contrast, control(50, 100)),
+            (Feature::Red, control(100, 100)),
+            (Feature::Green, control(96, 100)),
+            (Feature::Blue, control(92, 100)),
+            (Feature::Preset, control(5, 11)),
+        ]
+        .into(),
+        changed: primary,
+        ..Default::default()
+    }
+}
+
+pub fn snapshot() -> Snapshot {
+    let stats = |display: &str, fps, frames| Stats {
+        display: display.into(),
+        phase: Phase::Running,
+        method: Method::Duplication,
+        frames_per_second: fps,
+        frames,
+        ..Default::default()
+    };
+    let light = std::env::var_os("SCREENLUT_DEMO_LIGHT").is_some();
+    let mut settings = Settings {
+        welcomed: std::env::var_os("SCREENLUT_DEMO_WELCOME").is_none(),
+        dark: !light,
+        favourites: ["teal-and-amber", "warm-evening", "black-and-white"].map(String::from).into(),
+        ..Default::default()
+    };
+    settings.auto.on = std::env::var_os("SCREENLUT_DEMO_AUTO").is_some();
+    settings.auto.sdr.look.filter = "warm-evening".into();
+    settings.auto.sdr.brightness = Some(60);
+    settings.auto.hdr.look.strength = 50;
+    settings.pause_for = vec!["game.exe".into()];
+    Snapshot {
+        settings,
+        filter: FilterState::On(vec![stats("one", 24.0, 51_840), stats("two", 0.0, 312)]),
+        monitors: vec![
+            monitor("Living room screen", "one", true, 144.0),
+            monitor("Second screen", "two", false, 60.0),
+        ],
+        ..Default::default()
+    }
+}
