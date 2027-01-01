@@ -1,0 +1,47 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Logs, crash dumps and measurements
+*.log
+*.dmp
+*.etl
+/preview/
+/dist/
+
+# Editors and Windows
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Keys and local settings
+.env
+.env.*
+*.pfx
+*.p12
+*.pem
+*.key
+*.snk
+
+# Planning files stay on the developer's PC
+/.claude/
+/PLAN.md
+
+# Look-up tables and photo presets never belong in this repository.
+# The starter filters are plain recipes under filters/starter/ and need none of these.
+*.xmp
+*.lrtemplate
+*.dng
+*.cube
+*.3dl
+*.look
+*.lut
+*.csp
+*.slpack
+[Hh][Aa][Ll][Dd]*
+private/
+private-*/
+*-private/
