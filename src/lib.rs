@@ -5,4 +5,6 @@
 
 pub mod color;
 pub mod files;
+pub mod filter;
+pub mod ipc;
 pub mod presets;
