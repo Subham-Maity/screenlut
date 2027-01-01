@@ -1,0 +1,14 @@
+{
+  "id": "teal-and-amber",
+  "name": "Teal and Amber",
+  "about": "Teal shadows against warm skin and lights",
+  "contrast": 0.24,
+  "pivot": 0.44,
+  "saturation": 1.02,
+  "shadows": [-0.055, 0.018, 0.05],
+  "middle": [0.022, 0.002, -0.022],
+  "highlights": [0.03, 0.006, -0.055],
+  "clarity": 0.15,
+  "vignette": 0.15,
+  "grain": 0.06
+}

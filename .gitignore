@@ -45,3 +45,6 @@ desktop.ini
 private/
 private-*/
 *-private/
+
+# Python
+__pycache__/

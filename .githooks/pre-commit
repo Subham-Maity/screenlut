@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks look-up tables, photo presets, private paths and private names.
+# Turn it on once with: git config core.hooksPath .githooks
+exec python tools/guard.py staged

@@ -1,0 +1,306 @@
+//! Settings, and what `core` and the window tell each other.
+
+use crate::display::{Feature, Monitor};
+use crate::files;
+use crate::ipc::{Anchor, Method, Phase, Setup, Stats};
+use crate::presets::{Library, Look};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+/// What auto mode uses for one kind of picture.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mode {
+    pub look: Look,
+    /// Set inside the monitor when the mode changes. `None` leaves it alone.
+    pub brightness: Option<i32>,
+    pub contrast: Option<i32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Auto {
+    pub on: bool,
+    pub sdr: Mode,
+    pub hdr: Mode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Action {
+    Filter,
+    Next,
+    Panic,
+}
+
+impl Action {
+    pub const ALL: [Action; 3] = [Action::Filter, Action::Next, Action::Panic];
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Hotkeys {
+    pub filter: String,
+    pub next: String,
+    pub panic: String,
+}
+
+impl Default for Hotkeys {
+    fn default() -> Self {
+        Self {
+            filter: "Ctrl+Alt+F".into(),
+            next: "Ctrl+Alt+N".into(),
+            panic: "Ctrl+Alt+Shift+Backspace".into(),
+        }
+    }
+}
+
+impl Hotkeys {
+    pub fn get(&self, action: Action) -> &str {
+        match action {
+            Action::Filter => &self.filter,
+            Action::Next => &self.next,
+            Action::Panic => &self.panic,
+        }
+    }
+
+    pub fn get_mut(&mut self, action: Action) -> &mut String {
+        match action {
+            Action::Filter => &mut self.filter,
+            Action::Next => &mut self.next,
+            Action::Panic => &mut self.panic,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub dark: bool,
+    pub start_with_windows: bool,
+    /// Turn the filter on again when the app starts, if it was on
+    pub resume: bool,
+    pub was_on: bool,
+    pub welcomed: bool,
+    pub look: Look,
+    pub favourites: Vec<String>,
+    pub basic: bool,
+    /// Keys of monitors without the filter
+    pub skip: Vec<String>,
+    pub auto: Auto,
+    pub hdr_off_at_shutdown: bool,
+    pub anchor: Anchor,
+    pub method: Method,
+    pub hotkeys: Hotkeys,
+    /// Programs that turn the filter off while they are in front, such as `game.exe`
+    pub pause_for: Vec<String>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            dark: true,
+            start_with_windows: false,
+            resume: false,
+            was_on: false,
+            welcomed: false,
+            look: Look::default(),
+            favourites: Vec::new(),
+            basic: false,
+            skip: Vec::new(),
+            auto: Auto::default(),
+            hdr_off_at_shutdown: false,
+            anchor: Anchor::default(),
+            method: Method::default(),
+            hotkeys: Hotkeys::default(),
+            pause_for: Vec::new(),
+        }
+    }
+}
+
+fn path() -> PathBuf {
+    files::home().join("settings.json")
+}
+
+impl Settings {
+    pub fn load() -> Self {
+        files::load::<Settings>(&path())
+            .unwrap_or_default()
+            .limited()
+    }
+
+    pub fn save(&self) -> std::io::Result<()> {
+        files::save(&path(), self)
+    }
+
+    fn limited(mut self) -> Self {
+        self.look = self.look.limited();
+        for mode in [&mut self.auto.sdr, &mut self.auto.hdr] {
+            mode.look = std::mem::take(&mut mode.look).limited();
+        }
+        self
+    }
+
+    /// The look that is used for this kind of picture.
+    pub fn look_for(&self, hdr: bool) -> &Look {
+        match (self.auto.on, hdr) {
+            (false, _) => &self.look,
+            (true, false) => &self.auto.sdr.look,
+            (true, true) => &self.auto.hdr.look,
+        }
+    }
+
+    pub fn look_for_mut(&mut self, hdr: bool) -> &mut Look {
+        match (self.auto.on, hdr) {
+            (false, _) => &mut self.look,
+            (true, false) => &mut self.auto.sdr.look,
+            (true, true) => &mut self.auto.hdr.look,
+        }
+    }
+
+    /// What the filter process needs of all this.
+    pub fn setup(&self, monitors: &[Monitor], split: bool) -> Setup {
+        Setup {
+            sdr: self.look_for(false).clone(),
+            hdr: self.look_for(true).clone(),
+            skip: monitors
+                .iter()
+                .filter(|m| self.skip.contains(&m.key))
+                .map(|m| m.display.clone())
+                .collect(),
+            anchor: self.anchor,
+            method: self.method,
+            split,
+            basic: self.basic,
+        }
+    }
+}
+
+/// Why the filter turned itself off.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum Trouble {
+    Slow,
+    DriverReset,
+    /// It stopped answering
+    Stuck,
+    Other(String),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub enum FilterState {
+    #[default]
+    Off,
+    Starting,
+    On(Vec<Stats>),
+    /// A program from the user's list is in front
+    Paused(String),
+    Stopped(Trouble),
+}
+
+impl FilterState {
+    /// Is the filter wanted right now, even if something is in the way for a moment?
+    pub fn is_wanted(&self) -> bool {
+        matches!(
+            self,
+            FilterState::Starting | FilterState::On(_) | FilterState::Paused(_)
+        )
+    }
+}
+
+/// Everything the window shows.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    /// The last settings of the window that `core` has taken over
+    pub seq: u64,
+    pub settings: Settings,
+    pub filter: FilterState,
+    pub split: bool,
+    pub monitors: Vec<Monitor>,
+    /// Hotkeys that another program already uses
+    pub taken: Vec<Action>,
+    /// Monitor settings were not put back last time
+    pub left_over: bool,
+    /// A short message with a number, so that the same text can appear twice
+    pub message: (u64, String),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum ToUi {
+    Snapshot(Box<Snapshot>),
+    /// Come to the front, on a certain page if one is given
+    Show(Option<String>),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum FromUi {
+    Settings {
+        seq: u64,
+        settings: Box<Settings>,
+    },
+    Filter(bool),
+    Split(bool),
+    Set {
+        monitor: String,
+        feature: Feature,
+        value: i32,
+    },
+    /// One monitor, or everything and the filter too
+    Restore(Option<String>),
+    Accept(String),
+    TryAgain(String),
+    ReadControls {
+        again: bool,
+    },
+    LeftOver {
+        restore: bool,
+    },
+    /// While a new hotkey is pressed, the old ones must not do anything
+    PauseHotkeys(bool),
+    /// Presets were added, changed or deleted
+    PresetsChanged,
+    Exit,
+}
+
+/// What is going on, in one sentence. Also used by the window.
+pub fn headline(s: &Snapshot, library: &Library) -> String {
+    let hdr = s.monitors.first().is_some_and(|m: &Monitor| m.hdr);
+    let look = s.settings.look_for(hdr);
+    match &s.filter {
+        FilterState::Off if hdr => "HDR is on, filter off".into(),
+        FilterState::Off => "Filter off".into(),
+        FilterState::Starting => "Filter is starting".into(),
+        FilterState::On(stats) if stats.iter().any(|m| m.phase == Phase::Protected) => {
+            "Protected video, filter hidden".into()
+        }
+        FilterState::On(_) => format!(
+            "{} at {}% strength",
+            library.name(&look.filter),
+            look.strength
+        ),
+        FilterState::Paused(program) => format!("Paused for {program}"),
+        FilterState::Stopped(_) => "Filter stopped".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_and_odd_settings_still_load() {
+        let s: Settings =
+            serde_json::from_str(r#"{"dark":false,"look":{"strength":900},"gone":1}"#).unwrap();
+        let s = s.limited();
+        assert!(!s.dark);
+        assert_eq!(s.look.strength, 100);
+        assert_eq!(s.hotkeys, Hotkeys::default());
+    }
+
+    #[test]
+    fn auto_mode_picks_its_own_looks() {
+        let mut s = Settings::default();
+        s.auto.hdr.look.filter = "x".into();
+        assert_ne!(s.setup(&[], false).hdr.filter, "x");
+        s.auto.on = true;
+        assert_eq!(s.setup(&[], false).hdr.filter, "x");
+    }
+}

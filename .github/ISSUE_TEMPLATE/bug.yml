@@ -1,0 +1,20 @@
+name: Something doesn't work
+description: The filter, a monitor or the window does something wrong
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happens?
+      placeholder: I turned the filter on, opened a film in VLC, and...
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    attributes:
+      label: Report
+      description: In the app, open "Check this PC", click "Copy report" and paste it here.
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,11 @@
+{
+  "id": "black-and-white",
+  "name": "Black and White",
+  "about": "No colour, a little extra contrast",
+  "contrast": 0.26,
+  "pivot": 0.45,
+  "saturation": 0.0,
+  "clarity": 0.15,
+  "vignette": 0.16,
+  "grain": 0.22
+}

@@ -1,0 +1,12 @@
+{
+  "id": "pale-steel",
+  "name": "Pale Steel",
+  "about": "Hard light with almost no colour",
+  "silver": 0.75,
+  "warmth": -0.08,
+  "saturation": 0.7,
+  "shadows": [-0.01, 0.0, 0.012],
+  "clarity": 0.3,
+  "vignette": 0.2,
+  "grain": 0.2
+}
