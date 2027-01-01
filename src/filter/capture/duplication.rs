@@ -81,6 +81,9 @@ impl Duplication {
             self.source.GetDesc().ModeDesc
         };
         let used = used as usize / size_of::<RECT>();
+        if used > rects.len() {
+            return true;
+        }
         // On a turned monitor the areas are turned and the size isn't, or the other way round
         let all = size.Width as i64 * size.Height as i64;
         let area = |r: &RECT| (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
