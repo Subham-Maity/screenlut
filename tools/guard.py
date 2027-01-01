@@ -181,9 +181,17 @@ def release_texts(data):
 
 
 def without_noise(data):
-    """The file without two places that hold short words by chance: compressed cabinets, and the
-    table of font languages ("CPP bzk") in the library that draws text."""
+    """The file without the places that hold short words by chance: machine code and address tables,
+    compressed cabinets, and the table of font languages ("CPP bzk") in the library that draws text."""
     clean = bytearray(re.sub(rb"(?<=\0)[A-Z]{3} [a-z]{2,3}(?=\0)", lambda m: bytes(len(m[0])), data))
+    pe = struct.unpack_from("<I", data, 60)[0] if data[:2] == b"MZ" and len(data) > 64 else 0
+    if pe and data[pe : pe + 4] == b"PE\0\0":
+        count, extra = struct.unpack_from("<H12xH", data, pe + 6)
+        for i in range(count):
+            section = pe + 24 + extra + i * 40
+            if data[section : section + 8].rstrip(b"\0") not in (b".rdata", b".data", b".rsrc"):
+                size, start = struct.unpack_from("<II", data, section + 16)
+                clean[start : start + size] = bytes(len(clean[start : start + size]))
     for found in re.finditer(rb"MSCF\0\0\0\0", data):
         size = struct.unpack_from("<I", data, found.start() + 8)[0]
         part = slice(found.start(), found.start() + size)
