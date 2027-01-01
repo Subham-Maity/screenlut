@@ -26,6 +26,7 @@ pub struct Keeper {
     copies: Option<[Copy; 2]>,
     /// Which copy holds the last picture
     last: Option<usize>,
+    patience: Duration,
 }
 
 impl Keeper {
@@ -51,6 +52,7 @@ impl Keeper {
             any: made(any)?,
             copies: None,
             last: None,
+            patience: MOST,
         })
     }
 
@@ -117,7 +119,7 @@ impl Keeper {
             c.End(&self.any);
             c.PSSetShaderResources(0, Some(&[None, None, None, None]));
             let start = Instant::now();
-            while answer == UNKNOWN && start.elapsed() < MOST {
+            while answer == UNKNOWN && start.elapsed() < self.patience {
                 let to = (&raw mut answer).cast();
                 if c.GetData(&self.any, Some(to), 4, 0).is_err() {
                     break;
@@ -138,6 +140,8 @@ mod tests {
     fn one_changed_pixel_is_enough() {
         let gpu = Gpu::software().unwrap();
         let mut keeper = Keeper::new(&gpu).unwrap();
+        // This is about the answer. A busy PC without a graphics card needs longer for it.
+        keeper.patience = Duration::from_secs(5);
         let (width, height) = (64u32, 36u32);
         let mut pixels = vec![90u8; (width * height * 4) as usize];
         let picture = gpu
