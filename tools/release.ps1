@@ -1,7 +1,8 @@
 # Builds the program and the installer into dist\.
 #   powershell -ExecutionPolicy Bypass -File tools\release.ps1
 #   ... -Pack <filters.slpack>   adds the built-in filters of the author, which are not in this repository
-param([string]$Pack = "")
+#   ... -Trial                   only tries the build, without the check for private names. Never publish these files.
+param([string]$Pack = "", [switch]$Trial)
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot)
 
@@ -41,8 +42,17 @@ Assert-Done "WiX candle"
 & "$wix\light.exe" -nologo -sice:ICE91 -spdb -ext WixUIExtension -ext WixUtilExtension -out "$dist\ScreenLUT-windows-x64.msi" "$work\main.wixobj"
 Assert-Done "WiX light"
 
-python tools\guard.py release "$dist\ScreenLUT-windows-x64.exe" "$dist\ScreenLUT-windows-x64.msi"
-Assert-Done "The check for private names"
+# The files inside the installer are compressed, so they are checked unpacked too
+$inside = Join-Path (Get-Location) "$work\inside"
+if (Test-Path $inside) { Remove-Item $inside -Recurse -Force }
+$unpack = Start-Process msiexec.exe "/a `"$dist\ScreenLUT-windows-x64.msi`" /qn TARGETDIR=`"$inside`"" -Wait -PassThru
+if ($unpack.ExitCode -ne 0) { throw "Unpacking the installer failed" }
+if ($Trial) {
+    "Trial build: not checked for private names"
+} else {
+    python tools\guard.py release "$dist\ScreenLUT-windows-x64.exe" "$dist\ScreenLUT-windows-x64.msi" $inside
+    Assert-Done "The check for private names"
+}
 
 $sums = Get-ChildItem $dist -File | Sort-Object Name | ForEach-Object {
     "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"

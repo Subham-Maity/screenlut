@@ -15,6 +15,7 @@ import gzip
 import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import zipfile
@@ -179,10 +180,23 @@ def release_texts(data):
         yield b"\n".join(part[::2] for part in wide).decode("latin-1")
 
 
+def without_noise(data):
+    """The file without two places that hold short words by chance: compressed cabinets, and the
+    table of font languages ("CPP bzk") in the library that draws text."""
+    clean = bytearray(re.sub(rb"(?<=\0)[A-Z]{3} [a-z]{2,3}(?=\0)", lambda m: bytes(len(m[0])), data))
+    for found in re.finditer(rb"MSCF\0\0\0\0", data):
+        size = struct.unpack_from("<I", data, found.start() + 8)[0]
+        part = slice(found.start(), found.start() + size)
+        clean[part] = bytes(len(clean[part]))
+    return bytes(clean)
+
+
 def check_release(paths):
     names = private_names()
     if names is None:
         sys.exit("guard: a release needs the list of private names. Nothing was checked.")
+    # Names of up to four letters are only looked for where text can be
+    long_names = [n for n in names if len("".join(n)) > 4]
     files = []
     for path in paths:
         if os.path.isdir(path):
@@ -199,8 +213,9 @@ def check_release(paths):
         if has_private_name(os.path.basename(path), names, whole_words=False):
             hits.add("the file name holds a private name")
         for part, inner in unpacked(os.path.basename(path), data):
-            for text in release_texts(inner):
-                if any(has_private_name(line, names, whole_words=False) for line in text.split("\n")):
+            quiet = [(t, names) for t in release_texts(without_noise(inner))]
+            for text, wanted in quiet + [(t, long_names) for t in release_texts(inner)]:
+                if any(has_private_name(line, wanted, whole_words=False) for line in text.split("\n")):
                     hits.add(f"{part} holds a private name")
                 if USER_FOLDER.search(text):
                     hits.add(f"{part} holds a path of this PC")
