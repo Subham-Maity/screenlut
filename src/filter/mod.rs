@@ -15,7 +15,9 @@ use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::Threading::{
+    GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+};
 use worker::{Shared, Worker};
 
 /// How `core` tells a planned end from trouble.
@@ -50,7 +52,9 @@ fn full(shared: Shared, inbox: &Receiver<ToFilter>, tell: &mut dyn FnMut(FromFil
     let shared = Arc::new(shared);
     let outputs = gpu::outputs().unwrap_or_default();
     if outputs.is_empty() {
-        tell(FromFilter::Failed("Windows gives no display that can be filtered.".into()));
+        tell(FromFilter::Failed(
+            "Windows gives no display that can be filtered.".into(),
+        ));
         return 1;
     }
     let (send, events) = channel();
@@ -94,7 +98,12 @@ fn full(shared: Shared, inbox: &Receiver<ToFilter>, tell: &mut dyn FnMut(FromFil
         tell(FromFilter::Beat);
         if reported.elapsed() >= Duration::from_millis(500) {
             reported = Instant::now();
-            tell(FromFilter::Stats(workers.iter().map(|w| w.stats.lock().unwrap().clone()).collect()));
+            tell(FromFilter::Stats(
+                workers
+                    .iter()
+                    .map(|w| w.stats.lock().unwrap().clone())
+                    .collect(),
+            ));
         }
     }
     shared.stop.store(true, Relaxed);

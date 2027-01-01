@@ -23,7 +23,11 @@ pub struct Overlay {
     waiting: bool,
     visible: bool,
     // Kept alive for as long as the window exists
-    _composition: (IDCompositionDevice, IDCompositionTarget, IDCompositionVisual),
+    _composition: (
+        IDCompositionDevice,
+        IDCompositionTarget,
+        IDCompositionVisual,
+    ),
 }
 
 unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -78,9 +82,14 @@ impl Overlay {
         SetLayeredWindowAttributes(window, COLORREF(0), 255, LWA_ALPHA)?;
         // Without this the filter would capture itself, so a failure here ends everything
         SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE)?;
+        // Lets a developer take a picture of the filter. It then sees itself, so only for a moment.
+        if cfg!(debug_assertions) && std::env::var_os("SCREENLUT_SEE_FILTER").is_some() {
+            SetWindowDisplayAffinity(window, WDA_NONE)?;
+        }
         let mut affinity = 0;
         GetWindowDisplayAffinity(window, &mut affinity)?;
-        if affinity != WDA_EXCLUDEFROMCAPTURE.0 {
+        let seen = cfg!(debug_assertions) && affinity == WDA_NONE.0;
+        if affinity != WDA_EXCLUDEFROMCAPTURE.0 && !seen {
             return Err(Error::from(E_NOTIMPL));
         }
         // Not a full-screen program: the taskbar and notifications stay as they are
@@ -95,7 +104,10 @@ impl Overlay {
             } else {
                 DXGI_FORMAT_B8G8R8A8_UNORM
             },
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
             BufferCount: 2,
             Scaling: DXGI_SCALING_STRETCH,
@@ -119,7 +131,8 @@ impl Overlay {
 
         let back: ID3D11Texture2D = swap.GetBuffer(0)?;
         let mut target = None;
-        gpu.device.CreateRenderTargetView(&back, None, Some(&mut target))?;
+        gpu.device
+            .CreateRenderTargetView(&back, None, Some(&mut target))?;
         Ok(Self {
             window,
             swap,

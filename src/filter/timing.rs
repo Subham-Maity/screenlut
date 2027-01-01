@@ -49,7 +49,10 @@ pub struct GpuClock {
 impl GpuClock {
     pub fn new(gpu: &Gpu) -> Result<Self> {
         let query = |kind| {
-            let desc = D3D11_QUERY_DESC { Query: kind, MiscFlags: 0 };
+            let desc = D3D11_QUERY_DESC {
+                Query: kind,
+                MiscFlags: 0,
+            };
             let mut query = None;
             unsafe { gpu.device.CreateQuery(&desc, Some(&mut query))? };
             made(query)
@@ -97,7 +100,9 @@ impl GpuClock {
             let (mut start, mut end) = (0u64, 0u64);
             let read = |query: &ID3D11Query, to: *mut c_void, size: usize| unsafe {
                 // "Not ready yet" is also a success, so the value itself has to tell
-                context.GetData(query, Some(to), size as u32, DONT_FLUSH).is_ok()
+                context
+                    .GetData(query, Some(to), size as u32, DONT_FLUSH)
+                    .is_ok()
             };
             let done = read(&t.valid, (&raw mut valid).cast(), size_of_val(&valid))
                 && read(&t.start, (&raw mut start).cast(), 8)
@@ -245,7 +250,13 @@ mod tests {
     use super::*;
 
     fn second(pictures: u32, missed: u32, gpu_ms: f32) -> Second {
-        Second { frames_per_second: pictures as f32, missed, pictures, gpu_ms, delay_ms: 0.0 }
+        Second {
+            frames_per_second: pictures as f32,
+            missed,
+            pictures,
+            gpu_ms,
+            delay_ms: 0.0,
+        }
     }
 
     #[test]

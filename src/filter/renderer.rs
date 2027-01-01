@@ -60,8 +60,8 @@ pub struct Renderer {
     blur: ID3D11PixelShader,
     probe: ID3D11PixelShader,
     params: ID3D11Buffer,
-    /// The captured picture, so that its view isn't made again for every picture
-    source: Option<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
+    /// The two textures that pictures arrive in, so that their views are made only once
+    sources: Vec<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
     table: Option<ID3D11ShaderResourceView>,
     soft: Option<[Layer; 2]>,
     look: [f32; 4],
@@ -72,12 +72,16 @@ impl Renderer {
     pub fn new(gpu: Gpu) -> Result<Self> {
         let pixel = |code: &[u8]| {
             let mut shader = None;
-            unsafe { gpu.device.CreatePixelShader(code, None, Some(&mut shader))? };
+            unsafe {
+                gpu.device
+                    .CreatePixelShader(code, None, Some(&mut shader))?
+            };
             made(shader)
         };
         let mut triangle = None;
         unsafe {
-            gpu.device.CreateVertexShader(shader!("vs_main"), None, Some(&mut triangle))?;
+            gpu.device
+                .CreateVertexShader(shader!("vs_main"), None, Some(&mut triangle))?;
         }
         let desc = D3D11_BUFFER_DESC {
             ByteWidth: size_of::<Params>() as u32,
@@ -113,7 +117,7 @@ impl Renderer {
             blur: pixel(shader!("ps_blur"))?,
             probe: pixel(shader!("ps_probe"))?,
             params: made(params)?,
-            source: None,
+            sources: Vec::new(),
             table: None,
             soft: None,
             look: [0.0; 4],
@@ -154,7 +158,11 @@ impl Renderer {
             SysMemSlicePitch: side * side * 8,
         };
         let mut texture = None;
-        unsafe { self.gpu.device.CreateTexture3D(&desc, Some(&data), Some(&mut texture))? };
+        unsafe {
+            self.gpu
+                .device
+                .CreateTexture3D(&desc, Some(&data), Some(&mut texture))?
+        };
         self.table = Some(self.gpu.view(&made(texture)?)?);
         let e = look.effects;
         self.look = [look.strength, e.clarity, e.vignette, e.grain];
@@ -195,7 +203,11 @@ impl Renderer {
         unsafe {
             context.PSSetShaderResources(0, Some(&[Some(picture), self.table.clone(), soft]));
         }
-        let shader = if scene.anchor > 0.0 { &self.hdr } else { &self.sdr };
+        let shader = if scene.anchor > 0.0 {
+            &self.hdr
+        } else {
+            &self.sdr
+        };
         self.cover(shader, target, scene.width, scene.height);
         unsafe {
             context.PSSetShaderResources(0, Some(&[None, None, None]));
@@ -214,7 +226,11 @@ impl Renderer {
     ) -> Result<()> {
         let view = self.view_of(picture)?;
         self.set(&params_for(scene));
-        unsafe { self.gpu.context.PSSetShaderResources(0, Some(&[Some(view)])) };
+        unsafe {
+            self.gpu
+                .context
+                .PSSetShaderResources(0, Some(&[Some(view)]))
+        };
         self.cover(&self.probe, target, size.0, size.1);
         unsafe {
             self.gpu.context.PSSetShaderResources(0, Some(&[None]));
@@ -224,22 +240,32 @@ impl Renderer {
     }
 
     fn view_of(&mut self, picture: &ID3D11Texture2D) -> Result<ID3D11ShaderResourceView> {
-        if let Some((texture, view)) = &self.source {
-            if texture == picture {
-                return Ok(view.clone());
-            }
+        if let Some((_, view)) = self.sources.iter().find(|(t, _)| t == picture) {
+            return Ok(view.clone());
         }
         let view = self.gpu.view(picture)?;
-        self.source = Some((picture.clone(), view.clone()));
+        self.sources.truncate(1);
+        self.sources.insert(0, (picture.clone(), view.clone()));
         Ok(view)
     }
 
     /// The brightness at a quarter of the size, blurred in both directions.
-    fn make_soft(&mut self, picture: &ID3D11ShaderResourceView, scene: &Scene, base: Params) -> Result<()> {
+    fn make_soft(
+        &mut self,
+        picture: &ID3D11ShaderResourceView,
+        scene: &Scene,
+        base: Params,
+    ) -> Result<()> {
         let (width, height) = (scene.width.div_ceil(4), scene.height.div_ceil(4));
-        if self.soft.as_ref().is_none_or(|s| (s[0].width, s[0].height) != (width, height)) {
+        if self
+            .soft
+            .as_ref()
+            .is_none_or(|s| (s[0].width, s[0].height) != (width, height))
+        {
             let layer = || -> Result<Layer> {
-                let texture = self.gpu.texture(width, height, DXGI_FORMAT_R16_FLOAT, SHOWN | DRAWN)?;
+                let texture =
+                    self.gpu
+                        .texture(width, height, DXGI_FORMAT_R16_FLOAT, SHOWN | DRAWN)?;
                 Ok(Layer {
                     view: self.gpu.view(&texture)?,
                     target: self.gpu.target(&texture)?,
@@ -249,35 +275,68 @@ impl Renderer {
             };
             self.soft = Some([layer()?, layer()?]);
         }
-        let Some([one, two]) = &self.soft else { return Ok(()) };
+        let Some([one, two]) = &self.soft else {
+            return Ok(());
+        };
         let context = &self.gpu.context;
         let size = [scene.width as f32, scene.height as f32];
-        let mut pass = |from: [Option<ID3D11ShaderResourceView>; 3], to: &Layer, shader, step: [f32; 2]| {
-            self.set(&Params { size, blur_step: step, ..base });
-            unsafe {
-                // A texture can't be read and drawn at the same time
-                context.PSSetShaderResources(0, Some(&[None, None, None]));
-                context.OMSetRenderTargets(Some(&[Some(to.target.clone())]), None);
-                context.PSSetShaderResources(0, Some(&from));
-            }
-            self.cover(shader, &to.target, to.width, to.height);
-        };
-        pass([Some(picture.clone()), None, None], one, &self.shrink, [0.0; 2]);
-        pass([None, None, Some(one.view.clone())], two, &self.blur, [1.0 / width as f32, 0.0]);
-        pass([None, None, Some(two.view.clone())], one, &self.blur, [0.0, 1.0 / height as f32]);
+        let pass =
+            |from: [Option<ID3D11ShaderResourceView>; 3], to: &Layer, shader, step: [f32; 2]| {
+                self.set(&Params {
+                    size,
+                    blur_step: step,
+                    ..base
+                });
+                unsafe {
+                    // A texture can't be read and drawn at the same time
+                    context.PSSetShaderResources(0, Some(&[None, None, None]));
+                    context.OMSetRenderTargets(Some(&[Some(to.target.clone())]), None);
+                    context.PSSetShaderResources(0, Some(&from));
+                }
+                self.cover(shader, &to.target, to.width, to.height);
+            };
+        pass(
+            [Some(picture.clone()), None, None],
+            one,
+            &self.shrink,
+            [0.0; 2],
+        );
+        pass(
+            [None, None, Some(one.view.clone())],
+            two,
+            &self.blur,
+            [1.0 / width as f32, 0.0],
+        );
+        pass(
+            [None, None, Some(two.view.clone())],
+            one,
+            &self.blur,
+            [0.0, 1.0 / height as f32],
+        );
         unsafe { context.OMSetRenderTargets(None, None) };
         Ok(())
     }
 
     fn set(&self, params: &Params) {
         unsafe {
-            self.gpu
-                .context
-                .UpdateSubresource(&self.params, 0, None, (&raw const *params).cast(), 0, 0);
+            self.gpu.context.UpdateSubresource(
+                &self.params,
+                0,
+                None,
+                (&raw const *params).cast(),
+                0,
+                0,
+            );
         }
     }
 
-    fn cover(&self, shader: &ID3D11PixelShader, target: &ID3D11RenderTargetView, width: u32, height: u32) {
+    fn cover(
+        &self,
+        shader: &ID3D11PixelShader,
+        target: &ID3D11RenderTargetView,
+        width: u32,
+        height: u32,
+    ) {
         let area = D3D11_VIEWPORT {
             Width: width as f32,
             Height: height as f32,
@@ -325,16 +384,29 @@ pub fn read_back(gpu: &Gpu, texture: &ID3D11Texture2D, bytes_per_pixel: usize) -
     unsafe { texture.GetDesc(&mut desc) };
     let copy = gpu.readable(desc.Width, desc.Height, desc.Format)?;
     unsafe { gpu.context.CopyResource(&copy, texture) };
-    read_rows(gpu, &copy, desc.Width as usize * bytes_per_pixel, desc.Height as usize, 0)
+    read_rows(
+        gpu,
+        &copy,
+        desc.Width as usize * bytes_per_pixel,
+        desc.Height as usize,
+        0,
+    )
 }
 
 /// `flags` can say not to wait. Then an error means "not ready yet".
-pub fn read_rows(gpu: &Gpu, copy: &ID3D11Texture2D, row: usize, rows: usize, flags: u32) -> Result<Vec<u8>> {
+pub fn read_rows(
+    gpu: &Gpu,
+    copy: &ID3D11Texture2D,
+    row: usize,
+    rows: usize,
+    flags: u32,
+) -> Result<Vec<u8>> {
     let resource: ID3D11Resource = copy.cast()?;
     let mut map = D3D11_MAPPED_SUBRESOURCE::default();
     let mut out = Vec::with_capacity(row * rows);
     unsafe {
-        gpu.context.Map(&resource, 0, D3D11_MAP_READ, flags, Some(&mut map))?;
+        gpu.context
+            .Map(&resource, 0, D3D11_MAP_READ, flags, Some(&mut map))?;
         for y in 0..rows {
             let start = map.pData.cast::<u8>().add(y * map.RowPitch as usize);
             out.extend_from_slice(std::slice::from_raw_parts(start, row));

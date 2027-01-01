@@ -1,6 +1,7 @@
 //! Pictures of a display, from one of two Windows interfaces.
 
 mod duplication;
+mod keep;
 mod wgc;
 
 use super::gpu::{Gpu, Output, Shape};
@@ -16,6 +17,7 @@ pub enum Next {
         time: i64,
         /// Pictures that were replaced before we got to them
         missed: u32,
+        /// Some window was left out. Our own overlay counts too.
         protected: bool,
     },
     Nothing,
@@ -24,8 +26,9 @@ pub enum Next {
 }
 
 pub trait Capture {
-    /// Waits at most `wait_ms` for a new picture and copies it into `texture`.
-    fn next(&mut self, wait_ms: u32) -> Result<Next>;
+    /// Waits at most `wait_ms` for a new picture and copies it into `texture`. `ours` says that our
+    /// overlay is on the screen, so that a change can be our own.
+    fn next(&mut self, wait_ms: u32, ours: bool) -> Result<Next>;
     /// The last picture. It exists once `next` has given one.
     fn texture(&self) -> Option<&ID3D11Texture2D>;
     /// How the texture is turned against the desktop

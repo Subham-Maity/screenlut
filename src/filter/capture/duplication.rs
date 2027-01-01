@@ -1,20 +1,19 @@
 //! Desktop Duplication: no border, follows the refresh rate, and tells about protected video.
 
+use super::keep::Keeper;
 use super::{Capture, Next};
-use crate::filter::gpu::{Gpu, Output, SHOWN};
+use crate::filter::gpu::{Gpu, Output};
 use crate::ipc::Method;
 use windows::core::{Interface, Result, HRESULT};
 use windows::Win32::Foundation::{E_ACCESSDENIED, RECT};
-use windows::Win32::Graphics::Direct3D11::*;
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 
 pub struct Duplication {
-    device: ID3D11Device,
-    context: ID3D11DeviceContext,
     source: IDXGIOutputDuplication,
     rotation: DXGI_MODE_ROTATION,
-    copy: Option<ID3D11Texture2D>,
+    keeper: Keeper,
 }
 
 /// The lock screen, a permission prompt or a change of resolution is in the way.
@@ -42,68 +41,62 @@ impl Duplication {
                 Ok(new) => match new.DuplicateOutput1(&gpu.device, 0, formats) {
                     Ok(source) => source,
                     Err(e) if is_temporary(e.code()) => return Err(e),
-                    Err(_) => output.output.cast::<IDXGIOutput1>()?.DuplicateOutput(&gpu.device)?,
+                    Err(_) => output
+                        .output
+                        .cast::<IDXGIOutput1>()?
+                        .DuplicateOutput(&gpu.device)?,
                 },
-                Err(_) => output.output.cast::<IDXGIOutput1>()?.DuplicateOutput(&gpu.device)?,
+                Err(_) => output
+                    .output
+                    .cast::<IDXGIOutput1>()?
+                    .DuplicateOutput(&gpu.device)?,
             }
         };
         let rotation = unsafe { source.GetDesc() }.Rotation;
         Ok(Self {
-            device: gpu.device.clone(),
-            context: gpu.context.clone(),
             source,
             rotation,
-            copy: None,
+            keeper: Keeper::new(gpu)?,
         })
     }
 
-    /// Our own overlay also makes Windows report a new picture. Without this check the filter
-    /// would draw the same picture again and again on a still screen.
-    fn really_changed(&self, info: &DXGI_OUTDUPL_FRAME_INFO) -> bool {
-        if info.LastPresentTime == 0 {
-            return false;
-        }
-        if self.copy.is_none() || info.TotalMetadataBufferSize == 0 {
-            return true;
-        }
-        let size = info.TotalMetadataBufferSize;
-        let (mut moved, mut dirty) = (0u32, 0u32);
-        unsafe {
-            let count = size as usize / size_of::<DXGI_OUTDUPL_MOVE_RECT>() + 1;
-            let mut moves = vec![DXGI_OUTDUPL_MOVE_RECT::default(); count];
-            let bytes = (count * size_of::<DXGI_OUTDUPL_MOVE_RECT>()) as u32;
-            let first = self.source.GetFrameMoveRects(bytes, moves.as_mut_ptr(), &mut moved);
-            let count = size as usize / size_of::<RECT>() + 1;
-            let mut rects = vec![RECT::default(); count];
-            let bytes = (count * size_of::<RECT>()) as u32;
-            let second = self.source.GetFrameDirtyRects(bytes, rects.as_mut_ptr(), &mut dirty);
-            first.is_err() || second.is_err() || moved + dirty > 0
-        }
+    /// Did anything besides the mouse pointer change?
+    fn changed(&self, info: &DXGI_OUTDUPL_FRAME_INFO) -> bool {
+        info.LastPresentTime != 0 || self.keeper.texture().is_none()
     }
 
-    fn keep(&mut self, resource: &IDXGIResource) -> Result<()> {
-        let picture: ID3D11Texture2D = resource.cast()?;
-        let mut desc = D3D11_TEXTURE2D_DESC::default();
-        unsafe { picture.GetDesc(&mut desc) };
-        if self.copy.is_none() {
-            desc.BindFlags = SHOWN;
-            desc.MiscFlags = 0;
-            desc.CPUAccessFlags = 0;
-            desc.Usage = D3D11_USAGE_DEFAULT;
-            unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut self.copy))? };
-        }
-        if let Some(copy) = &self.copy {
-            unsafe { self.context.CopyResource(copy, &picture) };
-        }
-        Ok(())
+    /// Our overlay always changes as a whole. Smaller areas must come from another window.
+    fn whole_screen(&self, info: &DXGI_OUTDUPL_FRAME_INFO) -> bool {
+        let count = info.TotalMetadataBufferSize as usize / size_of::<RECT>() + 1;
+        let mut rects = vec![RECT::default(); count];
+        let bytes = (count * size_of::<RECT>()) as u32;
+        let mut used = 0;
+        let size = unsafe {
+            let read = self
+                .source
+                .GetFrameDirtyRects(bytes, rects.as_mut_ptr(), &mut used);
+            if read.is_err() {
+                return true;
+            }
+            self.source.GetDesc().ModeDesc
+        };
+        let used = used as usize / size_of::<RECT>();
+        // On a turned monitor the areas are turned and the size isn't, or the other way round
+        let all = size.Width as i64 * size.Height as i64;
+        let area = |r: &RECT| (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
+        // An old driver may give no areas at all
+        used == 0 || rects[..used].iter().any(|r| area(r) >= all)
     }
 }
 
 impl Capture for Duplication {
-    fn next(&mut self, wait_ms: u32) -> Result<Next> {
+    fn next(&mut self, wait_ms: u32, ours: bool) -> Result<Next> {
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
-        match unsafe { self.source.AcquireNextFrame(wait_ms, &mut info, &mut resource) } {
+        match unsafe {
+            self.source
+                .AcquireNextFrame(wait_ms, &mut info, &mut resource)
+        } {
             Ok(()) => {}
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(Next::Nothing),
             Err(e) if is_temporary(e.code()) => return Ok(Next::Lost),
@@ -111,11 +104,20 @@ impl Capture for Duplication {
         }
         let protected = info.ProtectedContentMaskedOut.as_bool();
         let result = match &resource {
-            Some(resource) if self.really_changed(&info) => self.keep(resource).map(|()| Next::Picture {
-                time: info.LastPresentTime,
-                missed: info.AccumulatedFrames.saturating_sub(1),
-                protected,
-            }),
+            Some(resource) if self.changed(&info) => {
+                let compare = ours && self.whole_screen(&info);
+                resource
+                    .cast()
+                    .and_then(|picture| self.keeper.keep(&picture, compare))
+                    .map(|new| match new {
+                        true => Next::Picture {
+                            time: info.LastPresentTime,
+                            missed: info.AccumulatedFrames.saturating_sub(1),
+                            protected,
+                        },
+                        false => Next::Nothing,
+                    })
+            }
             _ => Ok(Next::Nothing),
         };
         drop(resource);
@@ -127,7 +129,7 @@ impl Capture for Duplication {
     }
 
     fn texture(&self) -> Option<&ID3D11Texture2D> {
-        self.copy.as_ref()
+        self.keeper.texture()
     }
 
     fn rotation(&self) -> DXGI_MODE_ROTATION {

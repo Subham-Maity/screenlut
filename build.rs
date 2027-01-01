@@ -56,6 +56,7 @@ const SHADERS: &[(&str, &str, &str)] = &[
     ("blur", "ps_shrink", "ps_5_0"),
     ("blur", "ps_blur", "ps_5_0"),
     ("probe", "ps_probe", "ps_5_0"),
+    ("differs", "ps_differs", "ps_5_0"),
 ];
 
 fn compile_shaders() {
@@ -63,7 +64,10 @@ fn compile_shaders() {
     let common = std::fs::read_to_string("src/shaders/common.hlsl").unwrap();
     for (file, entry, target) in SHADERS {
         let path = format!("src/shaders/{file}.hlsl");
-        let source = format!("{common}\n#line 1\n{}", std::fs::read_to_string(&path).unwrap());
+        let source = format!(
+            "{common}\n#line 1\n{}",
+            std::fs::read_to_string(&path).unwrap()
+        );
         let name = CString::new(path.clone()).unwrap();
         let entry_c = CString::new(*entry).unwrap();
         let target_c = CString::new(*target).unwrap();

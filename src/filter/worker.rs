@@ -4,7 +4,7 @@
 use super::capture::{self, Capture, Next};
 use super::gpu::{is_reset, Gpu, Output, Shape};
 use super::overlay::Overlay;
-use super::protected::{reason, BlackWatch};
+use super::protected::{window_in_front, Advice, BlackWatch, Judge, Sight};
 use super::renderer::{is_hdr, Renderer, Scene};
 use super::timing::{now, GpuClock, Meter, Patience};
 use crate::ipc::{Anchor, FromFilter, Phase, Setup, Stats};
@@ -54,7 +54,10 @@ impl Worker {
     pub fn new(display: &str) -> Self {
         Self {
             beat: AtomicU64::new(0),
-            stats: Mutex::new(Stats { display: display.into(), ..Default::default() }),
+            stats: Mutex::new(Stats {
+                display: display.into(),
+                ..Default::default()
+            }),
         }
     }
 
@@ -125,11 +128,17 @@ struct Session<'a> {
     meter: Meter,
     patience: Patience,
     black: BlackWatch,
+    judge: Judge,
     refresh_ms: f32,
     version: u64,
 }
 
-fn session(output: &Output, shared: &Shared, me: &Worker, tell: &Sender<FromFilter>) -> Result<End> {
+fn session(
+    output: &Output,
+    shared: &Shared,
+    me: &Worker,
+    tell: &Sender<FromFilter>,
+) -> Result<End> {
     let shape = output.shape()?;
     let gpu = Gpu::on(&output.adapter)?;
     let wanted = shared.setup.lock().unwrap().method;
@@ -160,6 +169,7 @@ fn session(output: &Output, shared: &Shared, me: &Worker, tell: &Sender<FromFilt
         meter: Meter::default(),
         patience: Patience::default(),
         black,
+        judge: Judge::default(),
         refresh_ms: refresh_ms(&output.name),
         version: 0,
     }
@@ -168,7 +178,6 @@ fn session(output: &Output, shared: &Shared, me: &Worker, tell: &Sender<FromFilt
 
 impl Session<'_> {
     fn run(mut self) -> Result<End> {
-        let mut protected = false;
         let mut picture_time = 0;
         let mut drawn_version = 0;
         let mut raised = Instant::now();
@@ -182,12 +191,18 @@ impl Session<'_> {
                 overlay.wait(100);
             }
             let mut fresh = false;
-            match self.capture.next(50)? {
+            let mut flag = None;
+            let visible = self.overlay.as_ref().is_some_and(Overlay::is_visible);
+            match self.capture.next(50, visible)? {
                 Next::Lost => return Ok(End::Again),
                 Next::Nothing => {}
-                Next::Picture { time, missed, protected: flag } => {
+                Next::Picture {
+                    time,
+                    missed,
+                    protected,
+                } => {
                     fresh = true;
-                    protected = flag;
+                    flag = Some(protected);
                     picture_time = time;
                     self.meter.picture(missed);
                 }
@@ -196,19 +211,36 @@ impl Session<'_> {
                 continue;
             };
             if fresh {
-                self.black.picture(&mut self.renderer, &picture, &self.scene)?;
+                self.black
+                    .picture(&mut self.renderer, &picture, &self.scene)?;
             }
-            let aside = reason(protected, self.black.is_black(self.renderer.gpu()));
+            let sight = Sight {
+                now: Instant::now(),
+                visible,
+                flag,
+                black: self.black.is_black(self.renderer.gpu()),
+                share: self.black.share(),
+            };
+            let advice = self.judge.look(sight, window_in_front);
             self.update(is_hdr(&picture))?;
-            if self.shared.setup.lock().unwrap().skip.contains(&self.output.name) {
+            if self
+                .shared
+                .setup
+                .lock()
+                .unwrap()
+                .skip
+                .contains(&self.output.name)
+            {
                 return Ok(End::Again);
             }
 
-            if let Some(phase) = aside {
+            if advice != Advice::Show {
                 if let Some(overlay) = &mut self.overlay {
                     overlay.hide();
                 }
-                self.me.set(phase);
+                if let Advice::Aside(phase) = advice {
+                    self.me.set(phase);
+                }
             } else {
                 let hidden = self.overlay.as_ref().is_none_or(|o| !o.is_visible());
                 if fresh || hidden || drawn_version != self.version {
@@ -238,10 +270,13 @@ impl Session<'_> {
             let hdr = self.scene.anchor > 0.0;
             self.overlay = Some(Overlay::new(self.renderer.gpu(), self.shape.area, hdr)?);
         }
-        let Some(overlay) = &mut self.overlay else { return Ok(()) };
+        let Some(overlay) = &mut self.overlay else {
+            return Ok(());
+        };
         let context = self.renderer.gpu().context.clone();
         self.clock.start(&context);
-        self.renderer.draw(picture, overlay.target(), &self.scene, self.meter.total)?;
+        self.renderer
+            .draw(picture, overlay.target(), &self.scene, self.meter.total)?;
         self.clock.stop(&context);
         overlay.present()?;
         if let Some(time) = time {
@@ -262,7 +297,9 @@ impl Session<'_> {
         self.scene.anchor = match (hdr, setup.anchor) {
             (false, _) => 0.0,
             (true, Anchor::Film) => 203.0,
-            (true, Anchor::Windows) => crate::display::white_nits(&self.output.name).unwrap_or(203.0),
+            (true, Anchor::Windows) => {
+                crate::display::white_nits(&self.output.name).unwrap_or(203.0)
+            }
         };
         let look = if hdr { &setup.hdr } else { &setup.sdr };
         if self.library.find(&look.filter).is_none() {
@@ -272,14 +309,18 @@ impl Session<'_> {
         match self.library.prepare(look) {
             Some(ready) => self.renderer.set_look(&ready)?,
             None => {
-                let _ = self.tell.send(FromFilter::Failed("This filter can't be loaded. Pick another one.".into()));
+                let _ = self.tell.send(FromFilter::Failed(
+                    "This filter can't be loaded. Pick another one.".into(),
+                ));
             }
         }
         Ok(())
     }
 
     fn report(&mut self) {
-        let Some(second) = self.meter.second() else { return };
+        let Some(second) = self.meter.second() else {
+            return;
+        };
         if self.patience.is_over(&second, self.refresh_ms) {
             self.patience.start_again();
             if self.renderer.uses_clarity() {
@@ -307,7 +348,8 @@ fn refresh_ms(display: &str) -> f32 {
         dmSize: size_of::<DEVMODEW>() as u16,
         ..Default::default()
     };
-    let known = unsafe { EnumDisplaySettingsW(&HSTRING::from(display), ENUM_CURRENT_SETTINGS, &mut mode) };
+    let known =
+        unsafe { EnumDisplaySettingsW(&HSTRING::from(display), ENUM_CURRENT_SETTINGS, &mut mode) };
     if known.as_bool() && mode.dmDisplayFrequency > 1 {
         1000.0 / mode.dmDisplayFrequency as f32
     } else {

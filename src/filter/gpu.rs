@@ -35,7 +35,11 @@ impl Output {
                 hdr: false,
                 peak_nits: 0.0,
             };
-            if let Ok(desc) = self.output.cast::<IDXGIOutput6>().and_then(|o| o.GetDesc1()) {
+            if let Ok(desc) = self
+                .output
+                .cast::<IDXGIOutput6>()
+                .and_then(|o| o.GetDesc1())
+            {
                 shape.hdr = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
                 shape.peak_nits = desc.MaxLuminance;
             }
@@ -56,9 +60,13 @@ pub fn outputs() -> Result<Vec<Output>> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
         for a in 0.. {
-            let Ok(adapter) = factory.EnumAdapters1(a) else { break };
+            let Ok(adapter) = factory.EnumAdapters1(a) else {
+                break;
+            };
             for o in 0.. {
-                let Ok(output) = adapter.EnumOutputs(o) else { break };
+                let Ok(output) = adapter.EnumOutputs(o) else {
+                    break;
+                };
                 let desc = output.GetDesc()?;
                 if desc.AttachedToDesktop.as_bool() {
                     found.push(Output {
@@ -81,7 +89,9 @@ pub fn cards() -> Vec<String> {
             return found;
         };
         for a in 0.. {
-            let Ok(desc) = factory.EnumAdapters1(a).and_then(|a| a.GetDesc1()) else { break };
+            let Ok(desc) = factory.EnumAdapters1(a).and_then(|a| a.GetDesc1()) else {
+                break;
+            };
             let name = text(&desc.Description).trim().to_string();
             if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0 && !found.contains(&name) {
                 found.push(name);
@@ -91,6 +101,7 @@ pub fn cards() -> Vec<String> {
     found
 }
 
+#[derive(Clone)]
 pub struct Gpu {
     pub device: ID3D11Device,
     pub context: ID3D11DeviceContext,
@@ -116,7 +127,10 @@ impl Gpu {
         };
         unsafe {
             D3D11CreateDevice(
-                adapter.map(|a| a.cast::<IDXGIAdapter>()).transpose()?.as_ref(),
+                adapter
+                    .map(|a| a.cast::<IDXGIAdapter>())
+                    .transpose()?
+                    .as_ref(),
                 kind,
                 HMODULE::default(),
                 D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -139,13 +153,31 @@ impl Gpu {
         Ok(gpu)
     }
 
-    pub fn texture(&self, width: u32, height: u32, format: DXGI_FORMAT, bind: u32) -> Result<ID3D11Texture2D> {
+    pub fn texture(
+        &self,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+        bind: u32,
+    ) -> Result<ID3D11Texture2D> {
         self.any_texture(width, height, format, bind, D3D11_USAGE_DEFAULT, 0)
     }
 
     /// A texture the processor can read.
-    pub fn readable(&self, width: u32, height: u32, format: DXGI_FORMAT) -> Result<ID3D11Texture2D> {
-        self.any_texture(width, height, format, 0, D3D11_USAGE_STAGING, D3D11_CPU_ACCESS_READ.0 as u32)
+    pub fn readable(
+        &self,
+        width: u32,
+        height: u32,
+        format: DXGI_FORMAT,
+    ) -> Result<ID3D11Texture2D> {
+        self.any_texture(
+            width,
+            height,
+            format,
+            0,
+            D3D11_USAGE_STAGING,
+            D3D11_CPU_ACCESS_READ.0 as u32,
+        )
     }
 
     fn any_texture(
@@ -163,27 +195,39 @@ impl Gpu {
             MipLevels: 1,
             ArraySize: 1,
             Format: format,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
             Usage: usage,
             BindFlags: bind,
             CPUAccessFlags: access,
             MiscFlags: 0,
         };
         let mut texture = None;
-        unsafe { self.device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+        unsafe {
+            self.device
+                .CreateTexture2D(&desc, None, Some(&mut texture))?
+        };
         made(texture)
     }
 
     pub fn view(&self, texture: &impl Interface) -> Result<ID3D11ShaderResourceView> {
         let mut view = None;
         let resource: ID3D11Resource = texture.cast()?;
-        unsafe { self.device.CreateShaderResourceView(&resource, None, Some(&mut view))? };
+        unsafe {
+            self.device
+                .CreateShaderResourceView(&resource, None, Some(&mut view))?
+        };
         made(view)
     }
 
     pub fn target(&self, texture: &ID3D11Texture2D) -> Result<ID3D11RenderTargetView> {
         let mut view = None;
-        unsafe { self.device.CreateRenderTargetView(texture, None, Some(&mut view))? };
+        unsafe {
+            self.device
+                .CreateRenderTargetView(texture, None, Some(&mut view))?
+        };
         made(view)
     }
 }
