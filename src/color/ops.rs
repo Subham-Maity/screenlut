@@ -62,6 +62,47 @@ pub fn contrast(c: Rgb, amount: f32, pivot: f32) -> Rgb {
     c.map(|v| v + k * v * (1.0 - v) * (v - pivot))
 }
 
+/// Brighter middle tones above 0, darker ones below. Black and white stay. From -1 to 1.
+pub fn gamma(c: Rgb, amount: f32) -> Rgb {
+    if amount == 0.0 {
+        return c;
+    }
+    let power = (-amount * 0.8).exp2();
+    c.map(|v| v.max(0.0).powf(power))
+}
+
+/// Opens or closes only the dark or only the bright part. Both from -1 to 1.
+pub fn tones(c: Rgb, shadows: f32, highlights: f32) -> Rgb {
+    c.map(|v| {
+        let dark = v * (1.0 - v).powi(3);
+        let bright = (1.0 - v) * v.powi(3);
+        v + 0.9 * (shadows * dark + highlights * bright)
+    })
+}
+
+/// Moves the darkest and the brightest point. Both from -1 to 1.
+pub fn levels(c: Rgb, blacks: f32, whites: f32) -> Rgb {
+    let low = 0.15 * blacks;
+    let high = 1.0 + 0.2 * whites;
+    c.map(|v| {
+        // Below 0 the darkest greys become black. Above it black becomes grey.
+        let v = if low < 0.0 {
+            ((v + low) / (1.0 + low)).max(0.0)
+        } else {
+            low + v * (1.0 - low)
+        };
+        (v * high).min(1.0)
+    })
+}
+
+/// Less or more of red, green and blue, in linear light. From -1 to 1.
+pub fn gains(c: Rgb, amounts: Rgb) -> Rgb {
+    if amounts == [0.0; 3] {
+        return c;
+    }
+    [0, 1, 2].map(|i| encode(decode(c[i].max(0.0)) * (amounts[i] * 0.6).exp2()).min(1.0))
+}
+
 pub fn saturation(c: Rgb, amount: f32) -> Rgb {
     let y = luma(c);
     c.map(|v| y + (v - y) * amount)

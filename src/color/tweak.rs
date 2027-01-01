@@ -13,6 +13,22 @@ pub struct Tweaks {
     #[serde(skip_serializing_if = "zero")]
     pub contrast: i32,
     #[serde(skip_serializing_if = "zero")]
+    pub gamma: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub highlights: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub shadows: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub whites: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub blacks: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub red: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub green: i32,
+    #[serde(skip_serializing_if = "zero")]
+    pub blue: i32,
+    #[serde(skip_serializing_if = "zero")]
     pub saturation: i32,
     #[serde(skip_serializing_if = "zero")]
     pub warmth: i32,
@@ -31,10 +47,18 @@ fn zero(v: &i32) -> bool {
 }
 
 impl Tweaks {
-    pub fn all_mut(&mut self) -> [&mut i32; 8] {
+    pub fn all_mut(&mut self) -> [&mut i32; 16] {
         [
             &mut self.brightness,
             &mut self.contrast,
+            &mut self.gamma,
+            &mut self.highlights,
+            &mut self.shadows,
+            &mut self.whites,
+            &mut self.blacks,
+            &mut self.red,
+            &mut self.green,
+            &mut self.blue,
             &mut self.saturation,
             &mut self.warmth,
             &mut self.tint,
@@ -63,8 +87,12 @@ impl Tweaks {
     pub fn apply(&self, c: Rgb) -> Rgb {
         let part = |v: i32| v as f32 / 100.0;
         let mut c = ops::exposure(c, part(self.brightness));
+        c = ops::gains(c, [self.red, self.green, self.blue].map(part));
         c = ops::balance(c, part(self.warmth) * 0.6, part(self.tint) * 0.6);
+        c = ops::gamma(c, part(self.gamma));
+        c = ops::tones(c, part(self.shadows), part(self.highlights));
         c = ops::contrast(c, part(self.contrast) * 0.9, 0.45);
+        c = ops::levels(c, part(self.blacks), part(self.whites));
         ops::clamp(ops::saturation(c, 1.0 + part(self.saturation)))
     }
 
@@ -73,10 +101,18 @@ impl Tweaks {
         [
             self.brightness,
             self.contrast,
+            self.gamma,
+            self.highlights,
+            self.shadows,
+            self.whites,
+            self.blacks,
+            self.red,
+            self.green,
+            self.blue,
             self.saturation,
             self.warmth,
             self.tint,
-        ] != [0; 5]
+        ] != [0; 13]
     }
 
     pub fn on(&self, lut: &Lut3d) -> Lut3d {
@@ -154,16 +190,26 @@ mod tests {
     #[test]
     fn everything_stays_in_range() {
         for v in [-100, 100] {
-            let t = Tweaks {
-                brightness: v,
-                contrast: v,
-                saturation: v,
-                warmth: v,
-                tint: v,
-                ..Default::default()
-            };
+            let mut t = Tweaks::default();
+            t.all_mut().into_iter().for_each(|x| *x = v);
             for c in [[0.0; 3], [1.0; 3], [1.0, 0.0, 0.0], [0.3, 0.6, 0.1]] {
                 assert!(t.apply(c).iter().all(|v| (0.0..=1.0).contains(v)));
+            }
+        }
+    }
+
+    #[test]
+    fn a_grey_ramp_always_rises() {
+        for which in 0..16 {
+            for v in [-100, 100] {
+                let mut t = Tweaks::default();
+                *t.all_mut()[which] = v;
+                let ramp: Vec<Rgb> = (0..=64).map(|i| t.apply([i as f32 / 64.0; 3])).collect();
+                for pair in ramp.windows(2) {
+                    for i in 0..3 {
+                        assert!(pair[1][i] >= pair[0][i] - 1e-5, "{which} {v}");
+                    }
+                }
             }
         }
     }

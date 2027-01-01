@@ -105,71 +105,102 @@ fn chosen(ui: &mut Ui, v: &mut View) {
     let Some(entry) = v.library.find(&v.look().filter).cloned() else {
         return;
     };
-    let look = v.look().clone();
+    let mut look = v.look().clone();
+    let before = look.clone();
+    let picture = v.previews.large(ui.ctx(), &v.library, &look).cloned();
     card(ui, |ui| {
-        let t = pal(ui);
-        let wide = ui.available_width() > 640.0;
-        let picture = v.previews.large(ui.ctx(), &v.library, &look).cloned();
-        let show = |ui: &mut Ui, width: f32| {
-            if let Some(picture) = &picture {
-                let image = egui::Image::from_texture(picture).corner_radius(10.0);
-                ui.add(image.fit_to_exact_size(vec2(width, width * 9.0 / 16.0)));
-                hint(ui, "Left without the filter, right with it");
-            }
-        };
         ui.horizontal(|ui| {
             card_title(ui, &entry.name);
             hint(ui, entry.about.clone());
         });
         ui.add_space(4.0);
-        if wide {
-            ui.horizontal_top(|ui| {
-                let width = ui.available_width() * 0.44;
-                ui.allocate_ui(vec2(width, 0.0), |ui| ui.vertical(|ui| show(ui, width)));
-                ui.add_space(10.0);
-                ui.vertical(|ui| sliders(ui, v));
-            });
-        } else {
-            let width = ui.available_width();
-            show(ui, width);
-            sliders(ui, v);
-        }
+        let Look {
+            strength, tweaks, ..
+        } = &mut look;
+        let t = tweaks;
+        let cells: Vec<Cell> = vec![
+            Box::new(|ui| {
+                if let Some(picture) = &picture {
+                    let width = ui.available_width();
+                    let image = egui::Image::from_texture(picture).corner_radius(10.0);
+                    ui.add(image.fit_to_exact_size(vec2(width, width * 9.0 / 16.0)));
+                    hint(ui, "Left without the filter, right with it");
+                }
+                sliders(ui, "", [("Strength", strength, 0)]);
+            }),
+            Box::new(|ui| {
+                sliders(
+                    ui,
+                    "Light",
+                    [
+                        ("Brightness", &mut t.brightness, -100),
+                        ("Contrast", &mut t.contrast, -100),
+                        ("Gamma", &mut t.gamma, -100),
+                        ("Highlights", &mut t.highlights, -100),
+                        ("Shadows", &mut t.shadows, -100),
+                        ("White level", &mut t.whites, -100),
+                        ("Black level", &mut t.blacks, -100),
+                    ],
+                );
+            }),
+            Box::new(|ui| {
+                sliders(
+                    ui,
+                    "Colour",
+                    [
+                        ("Saturation", &mut t.saturation, -100),
+                        ("Warmth", &mut t.warmth, -100),
+                        ("Tint", &mut t.tint, -100),
+                        ("Red", &mut t.red, -100),
+                        ("Green", &mut t.green, -100),
+                        ("Blue", &mut t.blue, -100),
+                    ],
+                );
+            }),
+            Box::new(|ui| {
+                sliders(
+                    ui,
+                    "Detail",
+                    [
+                        ("Clarity", &mut t.clarity, -100),
+                        ("Dark corners", &mut t.vignette, -100),
+                        ("Film grain", &mut t.grain, -100),
+                    ],
+                );
+                hint(ui, "Double-click a name to set it back to 0.");
+            }),
+        ];
+        grid(ui, 320.0, cells);
         line(ui);
-        ui.horizontal_wrapped(|ui| actions(ui, v, &entry.id, entry.kind, &entry.name, &look));
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let _ = t;
+        ui.horizontal_wrapped(|ui| {
+            actions(ui, v, &entry.id, entry.kind, &entry.name, &before);
+        });
     });
+    // Saving or deleting a preset has already changed the look by itself
+    if look != before && *v.look() == before {
+        *v.look_mut() = look;
+    }
 }
 
-fn sliders(ui: &mut Ui, v: &mut View) {
-    let mut look = v.look().clone();
-    let t = &mut look.tweaks;
-    let rows: [(&str, &mut i32, i32, &str); 9] = [
-        ("Strength", &mut look.strength, 0, "%"),
-        ("Brightness", &mut t.brightness, -100, ""),
-        ("Contrast", &mut t.contrast, -100, ""),
-        ("Saturation", &mut t.saturation, -100, ""),
-        ("Warmth", &mut t.warmth, -100, ""),
-        ("Tint", &mut t.tint, -100, ""),
-        ("Clarity", &mut t.clarity, -100, ""),
-        ("Dark corners", &mut t.vignette, -100, ""),
-        ("Film grain", &mut t.grain, -100, ""),
-    ];
-    ui.spacing_mut().slider_width = (ui.available_width() - 190.0).clamp(90.0, 260.0);
-    let mut changed = false;
-    egui::Grid::new("tweaks")
+fn sliders<const N: usize>(ui: &mut Ui, title: &str, rows: [(&str, &mut i32, i32); N]) {
+    if !title.is_empty() {
+        ui.label(heavy(title, 13.5).color(pal(ui).accent));
+    }
+    ui.spacing_mut().slider_width = (ui.available_width() - 170.0).clamp(90.0, 300.0);
+    egui::Grid::new(("tweaks", title))
         .num_columns(2)
-        .spacing([14.0, 1.0])
+        .min_col_width(86.0)
+        .spacing([10.0, 1.0])
         .show(ui, |ui| {
-            for (name, value, low, unit) in rows {
-                ui.label(name);
-                changed |= slider(ui, value, low..=100, unit);
+            for (name, value, low) in rows {
+                let label = ui.add(egui::Label::new(name).sense(egui::Sense::click()));
+                if label.double_clicked() && low < 0 {
+                    *value = 0;
+                }
+                slider(ui, value, low..=100, if low < 0 { "" } else { "%" });
                 ui.end_row();
             }
         });
-    if changed {
-        *v.look_mut() = look;
-    }
 }
 
 fn actions(ui: &mut Ui, v: &mut View, id: &str, kind: FilterKind, name: &str, look: &Look) {
