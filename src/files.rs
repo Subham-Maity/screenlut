@@ -33,6 +33,14 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
         let mut file = fs::File::create(&temporary)?;
         file.write_all(data)?;
         file.sync_all()?;
+        drop(file);
+        // A virus scanner can hold the old file for a moment
+        for _ in 0..5 {
+            if fs::rename(&temporary, path).is_ok() {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
         fs::rename(&temporary, path)
     })();
     if result.is_err() {
