@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Keeps private files, paths and names out of the repository and out of a release.
+
+  guard.py staged            what is about to be committed (pre-commit hook)
+  guard.py all               every tracked file (CI)
+  guard.py message FILE      a commit message (commit-msg hook)
+  guard.py release PATH...   a finished exe, pack, installer or folder
+
+The maintainer can add a list of private names, one per line:
+  git config screenlut.privatenames <file outside this repository>
+Once that is set, a missing file is an error, never a silent pass.
+"""
+
+import gzip
+import io
+import os
+import re
+import subprocess
+import sys
+import zipfile
+import zlib
+
+MAX_BYTES = 1024 * 1024
+BLOCKED_TYPES = {
+    ".xmp", ".lrtemplate", ".dng", ".cube", ".3dl", ".look", ".lut",
+    ".csp", ".slpack", ".pfx", ".p12", ".pem", ".key", ".snk",
+}
+BINARY_ALLOWED = re.compile(r"^assets/(app\.ico|[\w./-]+\.png)$")
+DRIVE_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:\\{1,2}[A-Za-z0-9_][\w .-]{2,}[\\\w]")
+USER_FOLDER = re.compile(r"(?i)[\\/](users|home)[\\/]{1,2}(?!runner\b|public\b|you\b)[a-z0-9_.-]{2,}[\\/]")
+TABLE_HEAD = re.compile(r"(?m)^\s*LUT_[13]D_SIZE\s+\d+")
+TABLE_ROW = re.compile(r"(?m)^\s*-?\d*\.?\d+(?:[eE]-?\d+)?(?:\s+-?\d*\.?\d+(?:[eE]-?\d+)?){2}\s*$")
+PHOTO_PRESET = re.compile(r"<x:" r"xmpmeta\b|\bcrs:\w+\s*=")
+SUBJECT = re.compile(
+    r"^(feat|fix|refactor|perf|style|docs|test|chore|ci|build|revert)"
+    r"(\((\*|[a-z0-9-]+)\))?!?: [^A-Z\s].*[^.\s]$"
+)
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, check=True).stdout
+
+
+def private_names():
+    """The list as (words, joined). None when this PC has no list."""
+    found = subprocess.run(
+        ["git", "config", "--get", "screenlut.privatenames"], capture_output=True, text=True
+    ).stdout.strip()
+    path = os.environ.get("SCREENLUT_PRIVATE_NAMES") or found
+    if not path:
+        return None
+    if not os.path.isfile(path):
+        sys.exit("guard: the list of private names is set but missing. Nothing was checked.")
+    names = []
+    with open(path, encoding="utf-8") as lines:
+        for line in lines:
+            words = simple(line).split()
+            if words:
+                names.append(words)
+    if not names:
+        sys.exit("guard: the list of private names is empty.")
+    return names
+
+
+def simple(text):
+    return re.sub(r"[\W_]+", " ", text.lower()).strip()
+
+
+def has_private_name(text, names, whole_words=True):
+    """Finds a name however its words are joined. Short single words need to stand alone."""
+    spaced = f" {simple(text)} "
+    joined = spaced.replace(" ", "")
+    for words in names:
+        glued = "".join(words)
+        if f" {' '.join(words)} " in spaced:
+            return True
+        if len(words) > 1 and len(glued) >= 7 and glued in joined:
+            return True
+        if not whole_words and len(glued) >= 7 and glued in joined:
+            return True
+    return False
+
+
+def check_file(path, data, names):
+    """A list of problems. They never repeat a private name."""
+    problems = []
+    if os.path.splitext(path)[1].lower() in BLOCKED_TYPES or "hald" in os.path.basename(path).lower():
+        problems.append("this file type never belongs here")
+    if len(data) > MAX_BYTES:
+        problems.append("larger than 1 MB")
+    if names and has_private_name(path, names):
+        problems.append("the file name holds a private name")
+    if b"\0" in data[:8192]:
+        if not BINARY_ALLOWED.match(path):
+            problems.append("binary file that is not on the allow list")
+        return problems
+    text = data.decode("utf-8", "replace")
+    if TABLE_HEAD.search(text) and len(TABLE_ROW.findall(text)) > 64:
+        problems.append("holds a look-up table")
+    if PHOTO_PRESET.search(text):
+        problems.append("holds a photo preset")
+    for number, line in enumerate(text.splitlines(), 1):
+        if DRIVE_PATH.search(line) or USER_FOLDER.search(line):
+            problems.append(f"line {number} holds a path of one PC")
+        if names and has_private_name(line, names):
+            problems.append(f"line {number} holds a private name")
+    if names and not problems and has_private_name(text, names):
+        problems.append("holds a private name across lines")
+    return problems
+
+
+def check_tree(staged):
+    names = private_names()
+    if staged:
+        listing = git("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z")
+    else:
+        listing = git("ls-files", "-z")
+    bad = 0
+    paths = [p for p in listing.decode("utf-8").split("\0") if p]
+    for path in paths:
+        for problem in check_file(path, git("show", f":{path}"), names):
+            print(f"guard: {path}: {problem}")
+            bad += 1
+    if names is None:
+        print("guard: no list of private names on this PC, so names were not checked.")
+    print(f"guard: {len(paths)} files checked, {bad} problems.")
+    return bad
+
+
+def check_message(path):
+    with open(path, encoding="utf-8") as file:
+        lines = [line for line in file.read().splitlines() if not line.startswith("#")]
+    subject = next((line for line in lines if line.strip()), "")
+    if subject.startswith("Merge "):
+        return 0
+    bad = []
+    if not SUBJECT.match(subject):
+        bad.append("the first line must look like: fix(filter): hide the overlay after a reset")
+    if len(subject) > 72:
+        bad.append("the first line is longer than 72 characters")
+    text = "\n".join(lines)
+    if DRIVE_PATH.search(text) or USER_FOLDER.search(text):
+        bad.append("the message holds a path of one PC")
+    names = private_names()
+    if names and has_private_name(text, names):
+        bad.append("the message holds a private name")
+    for problem in bad:
+        print(f"guard: {problem}")
+    return len(bad)
+
+
+def unpacked(name, data, depth=0):
+    """The data itself and everything compressed inside it."""
+    yield name, data
+    if depth > 3:
+        return
+    if data[:4] == b"PK\x03\x04":
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for entry in archive.namelist():
+                yield entry, entry.encode("utf-8")
+                yield from unpacked(entry, archive.read(entry), depth + 1)
+    elif data[:2] == b"\x1f\x8b":
+        yield from unpacked(name, gzip.decompress(data), depth + 1)
+    else:
+        for start in re.finditer(rb"\x78[\x01\x9c\xda]", data):
+            try:
+                inner = zlib.decompressobj().decompress(data[start.start():], 64 * MAX_BYTES)
+            except zlib.error:
+                continue
+            if len(inner) > 64:
+                yield name, inner
+
+
+def release_texts(data):
+    """Readable text in a binary, as 8-bit and as both alignments of UTF-16."""
+    yield b"\n".join(re.findall(rb"[\x20-\x7e\x80-\xff]{3,}", data)).decode("utf-8", "replace")
+    for shift in (0, 1):
+        wide = re.findall(rb"(?:[\x20-\x7e]\x00){3,}", data[shift:])
+        yield b"\n".join(part[::2] for part in wide).decode("latin-1")
+
+
+def check_release(paths):
+    names = private_names()
+    if names is None:
+        sys.exit("guard: a release needs the list of private names. Nothing was checked.")
+    files = []
+    for path in paths:
+        if os.path.isdir(path):
+            files += [os.path.join(d, f) for d, _, fs in os.walk(path) for f in fs]
+        else:
+            files.append(path)
+    if not files:
+        sys.exit("guard: no files to check.")
+    bad = 0
+    for path in files:
+        with open(path, "rb") as file:
+            data = file.read()
+        hits = set()
+        if has_private_name(os.path.basename(path), names, whole_words=False):
+            hits.add("the file name holds a private name")
+        for part, inner in unpacked(os.path.basename(path), data):
+            for text in release_texts(inner):
+                if any(has_private_name(line, names, whole_words=False) for line in text.split("\n")):
+                    hits.add(f"{part} holds a private name")
+                if USER_FOLDER.search(text):
+                    hits.add(f"{part} holds a path of this PC")
+        for hit in sorted(hits):
+            print(f"guard: {os.path.basename(path)}: {hit}")
+        bad += len(hits)
+    print(f"guard: {len(files)} release files checked, {bad} problems.")
+    return bad
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else ""
+    if what in ("staged", "all"):
+        bad = check_tree(what == "staged")
+    elif what == "message" and len(sys.argv) == 3:
+        bad = check_message(sys.argv[2])
+    elif what == "release" and len(sys.argv) > 2:
+        bad = check_release(sys.argv[2:])
+    else:
+        sys.exit(__doc__)
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()
