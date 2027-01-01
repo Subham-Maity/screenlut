@@ -4,6 +4,7 @@
 //! while a filter is on and `ui` while the window is open, and it can end either at any time.
 
 pub mod color;
+pub mod display;
 pub mod files;
 pub mod filter;
 pub mod ipc;
