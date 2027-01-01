@@ -33,6 +33,8 @@ pub struct App {
     /// HDR of each monitor the last time, to notice when it changes
     pub(super) modes: BTreeMap<String, bool>,
     pub(super) displays: Vec<String>,
+    /// How often `goodbye` has looked whether the monitors are done
+    pub(super) farewells: u32,
     pub(super) front: Option<Watch>,
     pub(super) events: Receiver<Event>,
     pub(super) send: Sender<Event>,
@@ -77,6 +79,7 @@ impl App {
             message: (0, String::new()),
             modes: BTreeMap::new(),
             displays: Vec::new(),
+            farewells: 0,
             front: None,
             events,
             send,
@@ -200,7 +203,10 @@ impl App {
                 self.stop_timer(UNINSTALL);
                 self.goodbye();
             }
-            LEAVE => self.leave(),
+            LEAVE => {
+                self.stop_timer(LEAVE);
+                self.leave_when_restored();
+            }
             _ => {}
         }
     }

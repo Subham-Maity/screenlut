@@ -1,24 +1,12 @@
 //! Settings inside the monitors. Only what a monitor really answers is shown.
 
+use crate::display::feature::{gamma_of, with_gamma, Fact, Group, Values, FACTS};
 use crate::display::{Control, Feature, Link, Monitor};
 use crate::state::FromUi;
 use crate::ui::parts::*;
 use crate::ui::theme::pal;
 use crate::ui::view::View;
-use eframe::egui::{ComboBox, RichText, Ui};
-
-/// The numbers of the DDC/CI standard for 0x14.
-const PRESETS: &[(i32, &str)] = &[
-    (1, "sRGB"),
-    (2, "Native"),
-    (4, "5000 K, warm"),
-    (5, "6500 K"),
-    (6, "7500 K"),
-    (7, "8200 K"),
-    (8, "9300 K, cool"),
-    (11, "User 1"),
-    (12, "User 2"),
-];
+use eframe::egui::{self, ComboBox, RichText, Ui};
 
 const GAMMAS: [i32; 5] = [180, 200, 220, 240, 260];
 
@@ -128,82 +116,94 @@ fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
 }
 
 fn controls(ui: &mut Ui, v: &mut View, m: &Monitor) {
-    for (feature, title) in [
-        (Feature::Brightness, "Brightness"),
-        (Feature::Contrast, "Contrast"),
-        (Feature::Preset, "Colour preset"),
-        (Feature::Gamma, "Gamma"),
-        (Feature::Red, "Red"),
-        (Feature::Green, "Green"),
-        (Feature::Blue, "Blue"),
-    ] {
-        let Some(control) = m.controls.get(&feature).copied() else {
+    for group in Group::ALL {
+        let facts: Vec<&Fact> = FACTS
+            .iter()
+            .filter(|f| f.group == group && m.controls.contains_key(&f.feature))
+            .collect();
+        if facts.is_empty() {
             continue;
-        };
-        let about = if control.locked {
-            "This monitor doesn't allow that right now."
-        } else {
-            ""
-        };
-        setting(ui, title, about, |ui| {
-            let new = match feature {
-                Feature::Preset => preset(ui, control),
-                Feature::Gamma => gamma(ui, control),
-                _ => {
-                    let mut value = control.value;
-                    slider(ui, &mut value, 0..=control.max, "").then_some(value)
-                }
-            };
-            if let Some(value) = new {
-                // The slider has to follow the mouse, and `core` answers a moment later
-                if let Some(c) = v
-                    .snap
-                    .monitors
-                    .iter_mut()
-                    .find(|x| x.key == m.key)
-                    .and_then(|x| x.controls.get_mut(&feature))
-                {
-                    c.value = value;
-                }
-                v.send(FromUi::Set {
-                    monitor: m.key.clone(),
-                    feature,
-                    value,
+        }
+        if group.is_fine() {
+            egui::CollapsingHeader::new(heavy(group.title(), 13.5))
+                .id_salt(group.title())
+                .show(ui, |ui| {
+                    facts.iter().for_each(|f| control(ui, v, m, f));
                 });
-            }
-        });
+        } else {
+            ui.add_space(6.0);
+            ui.label(heavy(group.title(), 13.5).color(pal(ui).accent));
+            facts.iter().for_each(|f| control(ui, v, m, f));
+        }
     }
 }
 
-fn preset(ui: &mut Ui, control: Control) -> Option<i32> {
-    let name = |n: i32| {
-        let known = PRESETS.iter().find(|(k, _)| *k == n);
-        known.map_or(format!("Number {n}"), |(_, name)| name.to_string())
+fn control(ui: &mut Ui, v: &mut View, m: &Monitor, fact: &Fact) {
+    let Some(control) = m.controls.get(&fact.feature).copied() else {
+        return;
     };
-    let mut value = control.value;
-    ComboBox::from_id_salt("preset")
-        .width(180.0)
-        .selected_text(name(value))
-        .show_ui(ui, |ui| {
-            for (n, name) in PRESETS {
-                ui.selectable_value(&mut value, *n, *name);
-            }
+    let about = if control.locked {
+        "The monitor doesn't allow that right now."
+    } else {
+        fact.about
+    };
+    setting(ui, fact.title, about, |ui| {
+        let Some(value) = input(ui, fact, control) else {
+            return;
+        };
+        // The slider has to follow the mouse, and `core` answers a moment later
+        let shown = v.snap.monitors.iter_mut().find(|x| x.key == m.key);
+        if let Some(c) = shown.and_then(|x| x.controls.get_mut(&fact.feature)) {
+            c.value = value;
+        }
+        v.send(FromUi::Set {
+            monitor: m.key.clone(),
+            feature: fact.feature,
+            value,
         });
+    });
+}
+
+/// The new value when the user changed it.
+fn input(ui: &mut Ui, fact: &Fact, control: Control) -> Option<i32> {
+    let mut value = control.value;
+    match fact.values {
+        Values::Scale => {
+            slider(ui, &mut value, 0..=control.max, "");
+        }
+        Values::Switch => {
+            let mut on = value != 0;
+            toggle(ui, &mut on, fact.title);
+            value = on as i32;
+        }
+        Values::Choice(list) => {
+            let now = list.iter().find(|(n, _)| *n == value);
+            pick(ui, fact.title, now.map_or("", |(_, name)| name), |ui| {
+                for (n, name) in list {
+                    ui.selectable_value(&mut value, *n, *name);
+                }
+            });
+        }
+        Values::Gamma => {
+            let show = |g: i32| format!("{}.{}", g / 100, g % 100 / 10);
+            let now = gamma_of(value)?;
+            let mut gamma = now;
+            pick(ui, fact.title, &show(now), |ui| {
+                for g in GAMMAS {
+                    ui.selectable_value(&mut gamma, g, show(g));
+                }
+            });
+            if gamma != now {
+                value = with_gamma(value, gamma);
+            }
+        }
+    }
     (value != control.value).then_some(value)
 }
 
-fn gamma(ui: &mut Ui, control: Control) -> Option<i32> {
-    // The high byte is the gamma x 100 - 100, the low byte belongs to the monitor
-    let show = |g: i32| format!("{}.{:02}", g / 100, g % 100);
-    let now = (control.value >> 8 & 0xFF) + 100;
-    let mut value = now;
-    ComboBox::from_id_salt("gamma")
+fn pick(ui: &mut Ui, id: &str, now: &str, list: impl FnOnce(&mut Ui)) {
+    ComboBox::from_id_salt(id)
         .width(180.0)
-        .selected_text(show(now))
-        .show_ui(ui, |ui| {
-            for g in GAMMAS {
-                ui.selectable_value(&mut value, g, show(g));
-            }
-        });
-    (value != now).then(|| (value - 100) << 8 | control.value & 0xFF)
+        .selected_text(now)
+        .show_ui(ui, list);
 }

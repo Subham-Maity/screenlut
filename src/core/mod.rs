@@ -135,7 +135,7 @@ pub fn goodbye() -> i32 {
         let process = OpenProcess(PROCESS_SYNCHRONIZE, false, id);
         let _ = PostMessageW(Some(window), GOODBYE, WPARAM(0), LPARAM(0));
         if let Ok(process) = process {
-            WaitForSingleObject(process, 10_000);
+            WaitForSingleObject(process, 30_000);
             let _ = CloseHandle(process);
         }
     }

@@ -1,59 +1,19 @@
 //! Monitors: HDR, SDR brightness and the settings inside the monitor.
 
 mod ddc;
+pub mod feature;
 mod hdr;
 mod laptop;
 pub mod manager;
 pub mod originals;
 mod targets;
+mod wire;
 
+pub use feature::Feature;
 pub use manager::Manager;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-
-/// Everything that can be changed. The order is the order of restoring: many monitors lock their
-/// brightness in HDR, so HDR has to go back first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum Feature {
-    /// 0 or 1
-    Hdr,
-    /// How bright SDR programs are in HDR, in nits
-    White,
-    Preset,
-    Gamma,
-    Brightness,
-    Contrast,
-    Red,
-    Green,
-    Blue,
-}
-
-impl Feature {
-    pub const IN_MONITOR: [Feature; 7] = [
-        Feature::Preset,
-        Feature::Gamma,
-        Feature::Brightness,
-        Feature::Contrast,
-        Feature::Red,
-        Feature::Green,
-        Feature::Blue,
-    ];
-
-    /// The number of this setting in the DDC/CI standard.
-    fn code(self) -> Option<u8> {
-        Some(match self {
-            Feature::Hdr | Feature::White => return None,
-            Feature::Brightness => 0x10,
-            Feature::Contrast => 0x12,
-            Feature::Preset => 0x14,
-            Feature::Red => 0x16,
-            Feature::Green => 0x18,
-            Feature::Blue => 0x1A,
-            Feature::Gamma => 0x72,
-        })
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Control {

@@ -127,11 +127,17 @@ impl Manager {
         }
     }
 
+    /// A connected monitor still has values of ours.
+    pub fn is_changed(&self) -> bool {
+        let store = self.store.lock().unwrap();
+        self.lines.keys().any(|key| store.is_changed(key))
+    }
+
     fn put_back(&self, line: &Line, values: Vec<(Feature, i32)>) {
         if values.is_empty() {
             return;
         }
-        let inside = values.iter().any(|(f, _)| f.code().is_some());
+        let inside = values.iter().any(|(f, _)| f.in_monitor());
         let _ = self
             .windows
             .send(WindowsJob::Restore(line.target.clone(), values.clone()));
@@ -224,6 +230,11 @@ impl Manager {
                 .cloned()
                 .unwrap_or_default();
             let moved = monitor.display != target.display;
+            let hdr = state.is_some_and(|s| s.on);
+            if monitor.hdr != hdr && monitor.link == Link::Ready {
+                // Many monitors keep separate values for HDR
+                monitor.link = Link::NotAsked;
+            }
             if moved || !self.lines.contains_key(&target.key) {
                 let avoided = self.store.lock().unwrap().is_avoided(&target.key);
                 monitor.link = if avoided {
@@ -244,7 +255,7 @@ impl Manager {
             (monitor.width, monitor.height) = (target.width, target.height);
             monitor.refresh = target.refresh;
             monitor.hdr_supported = state.is_some_and(|s| s.supported);
-            monitor.hdr = state.is_some_and(|s| s.on);
+            monitor.hdr = hdr;
             monitor.white = white;
             monitors.push(monitor);
         }
@@ -350,7 +361,7 @@ fn change(
 fn restore(target: &Target, values: &[(Feature, i32)], store: &Mutex<Store>) -> Result<(), String> {
     // The SDR brightness can only be changed while HDR is still on, so it goes first
     let mut result = Ok(());
-    for (feature, value) in values.iter().rev().filter(|(f, _)| f.code().is_none()) {
+    for (feature, value) in values.iter().rev().filter(|(f, _)| !f.in_monitor()) {
         let done = if now(target, *feature) == Some(*value) {
             Ok(())
         } else {

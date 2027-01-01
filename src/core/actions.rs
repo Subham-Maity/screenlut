@@ -98,7 +98,7 @@ impl App {
         self.turn(false);
         self.settings.auto.on = false;
         self.manager.restore(None);
-        self.say("The filter is off and your original settings are back.".into());
+        self.say("The filter is off and your original settings are coming back.".into());
     }
 
     /// The program is being uninstalled.
@@ -106,8 +106,18 @@ impl App {
         self.reset_everything();
         self.settings.start_with_windows = false;
         startup::set(false);
-        // Enough time for the monitors to take their old values
-        self.timer_in(LEAVE, 3000);
+        self.farewells = 0;
+        self.timer_in(LEAVE, 500);
+    }
+
+    /// The monitors get up to 25 seconds to take their old values back.
+    pub(super) fn leave_when_restored(&mut self) {
+        self.farewells += 1;
+        if self.farewells < 50 && self.manager.is_changed() {
+            self.timer_in(LEAVE, 500);
+        } else {
+            self.leave();
+        }
     }
 
     pub(super) fn monitors_changed(&mut self) {

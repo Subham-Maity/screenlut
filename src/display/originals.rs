@@ -7,8 +7,9 @@
 use super::Feature;
 use crate::files;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 
 type Values = BTreeMap<Feature, i32>;
 
@@ -33,19 +34,29 @@ pub struct Store {
     saved: Saved,
     journal: BTreeMap<String, Values>,
     left_over: BTreeMap<String, Values>,
+    /// Monitors that are being read right now
+    reading: BTreeSet<String>,
 }
 
 impl Store {
     pub fn open() -> Self {
-        Self::in_folder(files::home())
+        let running = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+        let booted = SystemTime::now() - Duration::from_millis(running);
+        Self::in_folder(files::home(), booted)
     }
 
-    fn in_folder(folder: PathBuf) -> Self {
+    pub(super) fn in_folder(folder: PathBuf, booted: SystemTime) -> Self {
         let mut saved: Saved = files::load(&folder.join("originals.json")).unwrap_or_default();
         let marker = folder.join("reading.txt");
-        if let Ok(key) = std::fs::read_to_string(&marker) {
-            if !key.is_empty() && !saved.avoid.contains(&key) {
-                saved.avoid.push(key);
+        if let Ok(keys) = std::fs::read_to_string(&marker) {
+            // If only the app was ended, the monitor did nothing wrong
+            let written = std::fs::metadata(&marker).and_then(|m| m.modified());
+            if written.is_ok_and(|time| time < booted) {
+                for key in keys.lines().filter(|k| !k.is_empty()) {
+                    if !saved.avoid.iter().any(|k| k == key) {
+                        saved.avoid.push(key.into());
+                    }
+                }
                 let _ = files::save(&folder.join("originals.json"), &saved);
             }
             let _ = std::fs::remove_file(&marker);
@@ -53,6 +64,7 @@ impl Store {
         Self {
             left_over: files::load(&folder.join("journal.json")).unwrap_or_default(),
             journal: BTreeMap::new(),
+            reading: BTreeSet::new(),
             saved,
             folder,
         }
@@ -85,6 +97,30 @@ impl Store {
 
     /// Has to succeed before anything is written to a monitor.
     pub fn before_change(&mut self, key: &str, feature: Feature, now: i32) -> Result<(), String> {
+        self.before_changes(key, &[(feature, now)])
+    }
+
+    /// The same for a change that moves other settings with it.
+    pub fn before_changes(&mut self, key: &str, now: &[(Feature, i32)]) -> Result<(), String> {
+        let mut new = false;
+        for (feature, value) in now {
+            new |= self.note(key, *feature, *value);
+        }
+        if new {
+            self.save()
+        } else {
+            Ok(())
+        }
+    }
+
+    /// The old value is known already, on disk too.
+    pub fn is_noted(&self, key: &str, feature: Feature) -> bool {
+        let changed = |m: &BTreeMap<Feature, Original>| m.get(&feature).is_some_and(|o| o.changed);
+        self.saved.monitors.get(key).is_some_and(changed)
+            && (self.journal.get(key)).is_some_and(|j| j.contains_key(&feature))
+    }
+
+    fn note(&mut self, key: &str, feature: Feature, now: i32) -> bool {
         let original = self
             .saved
             .monitors
@@ -106,11 +142,7 @@ impl Store {
         let values = self.journal.entry(key.into()).or_default();
         let new = !values.contains_key(&feature);
         values.entry(feature).or_insert(now);
-        if first || new {
-            self.save()
-        } else {
-            Ok(())
-        }
+        first || new
     }
 
     /// What "Reset everything" puts back, in the right order.
@@ -176,12 +208,24 @@ impl Store {
     }
 
     /// A few monitors can stop the whole PC when they are read. This leaves a trace for that case.
-    pub fn start_reading(&self, key: &str) -> bool {
-        files::write_atomic(&self.folder.join("reading.txt"), key.as_bytes()).is_ok()
+    pub fn start_reading(&mut self, key: &str) -> bool {
+        self.reading.insert(key.into());
+        self.mark_reading()
     }
 
-    pub fn stop_reading(&self) {
-        let _ = std::fs::remove_file(self.folder.join("reading.txt"));
+    pub fn stop_reading(&mut self, key: &str) {
+        self.reading.remove(key);
+        self.mark_reading();
+    }
+
+    /// Several monitors can be read at the same time, each on its own thread.
+    fn mark_reading(&self) -> bool {
+        let marker = self.folder.join("reading.txt");
+        if self.reading.is_empty() {
+            return std::fs::remove_file(marker).is_ok();
+        }
+        let keys: Vec<&str> = self.reading.iter().map(String::as_str).collect();
+        files::write_atomic(&marker, keys.join("\n").as_bytes()).is_ok()
     }
 
     pub fn is_avoided(&self, key: &str) -> bool {
@@ -199,9 +243,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn settings_that_move_together_are_kept_together() {
+        let mut store = Store::in_folder(files::scratch("together"), before());
+        store.before_change("a", Feature::Brightness, 55).unwrap();
+        let all = [
+            (Feature::BlueLight, 0),
+            (Feature::Brightness, 30),
+            (Feature::Temperature, 4),
+        ];
+        assert!(!store.is_noted("a", Feature::Temperature));
+        store.before_changes("a", &all).unwrap();
+        assert!(store.is_noted("a", Feature::Temperature));
+        // Low blue light moves the other two, so it goes back first
+        assert_eq!(
+            store.to_restore("a"),
+            vec![
+                (Feature::BlueLight, 0),
+                (Feature::Temperature, 4),
+                (Feature::Brightness, 55)
+            ]
+        );
+    }
+
+    #[test]
     fn the_first_value_survives_every_change() {
         let folder = files::scratch("originals");
-        let mut store = Store::in_folder(folder.clone());
+        let mut store = Store::in_folder(folder.clone(), before());
         store.before_change("a", Feature::Brightness, 70).unwrap();
         store.before_change("a", Feature::Brightness, 30).unwrap();
         store.before_change("a", Feature::Hdr, 0).unwrap();
@@ -210,12 +277,12 @@ mod tests {
         assert!(!folder.join("journal.json").exists());
 
         // A later run changes it again and crashes
-        let mut store = Store::in_folder(folder.clone());
+        let mut store = Store::in_folder(folder.clone(), before());
         assert!(store.left_over().is_empty());
         store.before_change("a", Feature::Brightness, 30).unwrap();
         drop(store);
 
-        let mut store = Store::in_folder(folder);
+        let mut store = Store::in_folder(folder, before());
         assert_eq!(
             store.left_over(),
             vec![("a".into(), vec![(Feature::Brightness, 30)])]
@@ -236,12 +303,31 @@ mod tests {
     #[test]
     fn a_monitor_that_stopped_the_pc_is_avoided() {
         let folder = files::scratch("avoid");
-        let store = Store::in_folder(folder.clone());
-        assert!(store.start_reading("bad") && !store.is_avoided("bad"));
+        let open = |booted| Store::in_folder(folder.clone(), booted);
+        let mut store = open(before());
+        assert!(store.start_reading("bad") && store.start_reading("also bad"));
+        store.start_reading("good");
+        store.stop_reading("good");
+        assert!(!store.is_avoided("bad"));
         drop(store);
-        let mut store = Store::in_folder(folder.clone());
-        assert!(store.is_avoided("bad"));
+        let after = SystemTime::now() + Duration::from_secs(60);
+        let mut store = open(after);
+        assert!(store.is_avoided("bad") && store.is_avoided("also bad"));
+        assert!(!store.is_avoided("good"));
         store.stop_avoiding("bad");
-        assert!(!Store::in_folder(folder).is_avoided("bad"));
+        assert!(!open(after).is_avoided("bad"));
+    }
+
+    #[test]
+    fn ending_only_the_app_blames_no_monitor() {
+        let folder = files::scratch("blame");
+        let mut store = Store::in_folder(folder.clone(), before());
+        store.start_reading("good");
+        drop(store);
+        assert!(!Store::in_folder(folder, before()).is_avoided("good"));
+    }
+
+    fn before() -> SystemTime {
+        SystemTime::now() - Duration::from_secs(3600)
     }
 }
