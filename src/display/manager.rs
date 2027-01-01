@@ -12,14 +12,9 @@ use std::time::Duration;
 
 /// An answer from one of the threads. `core` hands it to `Manager::take`.
 pub enum Report {
-    Found(Vec<(Target, Option<hdr_state::State>, Option<i32>)>),
+    Found(Vec<(Target, Option<hdr::State>, Option<i32>)>),
     Monitor(String, Answer),
     Problem(String),
-}
-
-/// Only so that `Report` can name the type.
-mod hdr_state {
-    pub use super::super::hdr::State;
 }
 
 enum WindowsJob {
@@ -321,11 +316,18 @@ fn change(target: &Target, feature: Feature, value: i32, store: &Mutex<Store>) -
 }
 
 fn restore(target: &Target, values: &[(Feature, i32)], store: &Mutex<Store>) -> Result<(), String> {
-    for (feature, value) in values.iter().filter(|(f, _)| f.code().is_none()) {
-        if now(target, *feature) != Some(*value) {
-            write(target, *feature, *value)?;
+    // The SDR brightness can only be changed while HDR is still on, so it goes first
+    let mut result = Ok(());
+    for (feature, value) in values.iter().rev().filter(|(f, _)| f.code().is_none()) {
+        let done = if now(target, *feature) == Some(*value) {
+            Ok(())
+        } else {
+            write(target, *feature, *value)
+        };
+        match done {
+            Ok(()) => store.lock().unwrap().restored(&target.key, *feature),
+            Err(problem) => result = Err(problem),
         }
-        store.lock().unwrap().restored(&target.key, *feature);
     }
-    Ok(())
+    result
 }

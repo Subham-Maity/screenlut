@@ -1,0 +1,163 @@
+//! The process that is always there: tray, hotkeys, monitors, settings, and the watchdog over the
+//! other two. Its main thread never waits for anything, so the panic hotkey always works.
+
+pub mod app;
+mod child;
+mod foreground;
+mod hotkeys;
+pub mod startup;
+mod tray;
+mod watchdog;
+
+pub use hotkeys::parse as parse_hotkey;
+
+use crate::display::manager::Report;
+use crate::ipc::FromFilter;
+use crate::state::FromUi;
+use app::App;
+use std::cell::RefCell;
+use windows::core::{w, PCWSTR};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+const CLASS: PCWSTR = w!("ScreenLUT.Core");
+
+/// Messages to our own window
+const WAKE: u32 = WM_APP + 1;
+const OPEN: u32 = WM_APP + 2;
+const FRONT: u32 = WM_APP + 3;
+
+/// Timers of our own window
+const TICK: usize = 1;
+const SETTLE: usize = 2;
+const SAVE: usize = 3;
+
+/// What other threads report.
+pub enum Event {
+    Filter(u64, FromFilter),
+    FilterGone(u64),
+    Ui(u64, FromUi),
+    UiGone(u64),
+    Display(Report),
+}
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the app, unless the app itself caused this message.
+fn with_app(f: impl FnOnce(&mut App)) -> bool {
+    APP.with(|app| match app.try_borrow_mut() {
+        Ok(mut app) => app.as_mut().map(f).is_some(),
+        Err(_) => false,
+    })
+}
+
+unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        WAKE => {
+            with_app(App::read_events);
+        }
+        OPEN => {
+            with_app(|app| app.open_window(None));
+        }
+        FRONT => {
+            with_app(App::front_changed);
+        }
+        WM_HOTKEY => {
+            with_app(|app| app.hotkey(w.0));
+        }
+        WM_TIMER => {
+            with_app(|app| app.timer(w.0));
+        }
+        // Resolution, HDR, a cable: wait until it is quiet, then look again
+        WM_DISPLAYCHANGE | WM_DEVICECHANGE => {
+            SetTimer(Some(window), SETTLE, 1000, None);
+        }
+        WM_QUERYENDSESSION => return LRESULT(1),
+        WM_ENDSESSION => {
+            if w.0 != 0 {
+                with_app(App::windows_ends);
+            }
+        }
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(0)
+}
+
+/// Another copy is already running: it opens its window and this one ends.
+fn hand_over(tray_only: bool) -> bool {
+    unsafe {
+        let Ok(mutex) = CreateMutexW(None, true, w!("Local\\ScreenLUT.Core")) else {
+            return false;
+        };
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            // Held until the process ends
+            let _ = mutex;
+            return false;
+        }
+        if let (Ok(window), false) = (FindWindowW(CLASS, None), tray_only) {
+            let mut id = 0;
+            GetWindowThreadProcessId(window, Some(&mut id));
+            let _ = AllowSetForegroundWindow(id);
+            let _ = PostMessageW(Some(window), OPEN, WPARAM(0), LPARAM(0));
+        }
+        true
+    }
+}
+
+/// `page` opens the window there. Without `tray_only` the window opens in any case.
+pub fn run(tray_only: bool, page: Option<String>) -> i32 {
+    if hand_over(tray_only) {
+        return 0;
+    }
+    let window = unsafe {
+        let Ok(instance) = GetModuleHandleW(None) else { return 1 };
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(answer),
+            hInstance: instance.into(),
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        RegisterClassW(&class);
+        // A real window that is never shown: messages about displays and the end of Windows don't
+        // reach message-only windows
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            CLASS,
+            w!("ScreenLUT"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            Some(instance.into()),
+            None,
+        )
+    };
+    let Ok(window) = window else { return 1 };
+    let Ok(app) = App::new(window) else { return 1 };
+    APP.set(Some(app));
+    with_app(|app| {
+        app.start();
+        if !tray_only {
+            app.open_window(page);
+        }
+    });
+
+    let mut message = MSG::default();
+    unsafe {
+        while GetMessageW(&mut message, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+            with_app(App::read_tray);
+        }
+    }
+    // Removes the tray icon before the process ends
+    APP.set(None);
+    0
+}
