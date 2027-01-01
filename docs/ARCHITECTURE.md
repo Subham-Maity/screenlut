@@ -1,0 +1,64 @@
+# Architecture
+
+One program, started in three roles:
+
+| Role | Job | Runs |
+|---|---|---|
+| `core` | Tray, hotkeys, monitors, settings, and the watchdog over the other two | always |
+| `filter` | Captures the screens, filters them, shows the result | while the filter is on |
+| `ui` | The window | while it is open |
+
+They talk in JSON lines over the input and output of the child process. If `core` ends for any reason, Windows ends the other two with it, so a filter can't stay on without somebody watching it.
+
+## The filter
+
+1. **Capture.** Desktop Duplication gives a copy of each monitor on the graphics card. Where it doesn't work, Windows Graphics Capture is used.
+2. **Colour.** A pixel shader looks every pixel up in a table of 33 x 33 x 33 colours, with tetrahedral interpolation.
+3. **HDR.** The brightness of a pixel is compressed into the SDR range with one factor for all three channels, looked up, and expanded again. So one table works for both, and highlights keep their brightness.
+4. **Show.** A window on top of everything shows the result. Mouse and keyboard go through it, and it is left out of every capture, so it doesn't film itself.
+
+Each monitor has its own thread and its own Direct3D device. On laptops with two graphics cards it is the card that the monitor is connected to.
+
+The **basic look** uses the colour matrix of the Windows magnifier instead.
+
+## Safety
+
+- The filter reports every 150 ms. After 600 ms of silence `core` ends it, and the normal picture is back.
+- If the graphics driver resets, the filter is started again once and then stays off.
+- If too many pictures come late for 2 seconds, clarity is left out. If that isn't enough, the filter turns itself off and offers the basic look.
+- A picture that is black in the capture means protected video. The overlay hides itself and looks again now and then.
+- The panic hotkey is handled by `core`. It doesn't wait for the filter, the window or a monitor.
+
+## Monitors
+
+HDR and SDR brightness go through the display configuration of Windows. Brightness, contrast and colours go through DDC/CI, and through WMI for a laptop screen. One thread per monitor, because an answer can take long.
+
+Before the first change of a value, the old one is written to `originals.json`. A write is checked by reading the value back. The list of features a monitor claims to have is never read, because that call can crash Windows with some monitors. Each feature is asked for on its own instead.
+
+## Folders
+
+| Folder | What is in it |
+|---|---|
+| `src/core` | Tray, hotkeys, watchdog, auto mode |
+| `src/filter` | Capture, shaders, overlay, protected video, timing |
+| `src/display` | HDR, DDC/CI, laptop screen, restore |
+| `src/color` | Tables, filter recipes, changes, previews |
+| `src/presets` | Starter filters, own presets, import and export |
+| `src/ui` | The window |
+| `src/shaders` | HLSL |
+| `filters/starter` | The starter filters as readable recipes |
+
+## Building from source
+
+You need Windows 10 or 11, [Rust](https://rustup.rs) and the Visual Studio C++ build tools.
+
+```
+cargo run
+cargo test
+```
+
+`tools/release.ps1` builds the program and the installer. It also needs Python and the WiX Toolset 3.14.
+
+## Filters that are not in this repository
+
+A release can contain `filters.slpack`, a file with filters of the author, next to the program. Without it the app works the same and shows only the starter filters and your own presets. The app has no button to export them, but the file is not a safe: somebody with the right knowledge can read it or copy the look from the screen.
