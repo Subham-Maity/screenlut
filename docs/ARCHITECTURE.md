@@ -33,7 +33,13 @@ The **basic look** uses the colour matrix of the Windows magnifier instead.
 
 HDR and SDR brightness go through the display configuration of Windows. Brightness, contrast and colours go through DDC/CI, and through WMI for a laptop screen. One thread per monitor, because an answer can take long.
 
-Before the first change of a value, the old one is written to `originals.json`. A write is checked by reading the value back. The list of features a monitor claims to have is never read, because that call can crash Windows with some monitors. Each feature is asked for on its own instead.
+Before the first change of a value, the old one is written to `originals.json`. A write is checked by reading the value back. The list of features a monitor claims to have is never read, because that call can crash Windows with some monitors. Each feature is asked for on its own instead, and only what answers sensibly is shown. All of them are in `src/display/feature.rs`.
+
+Some makers put several settings behind one number: one register selects, another one holds the value. The selection is read back before every access, so that a second program can't make a value land in the wrong setting.
+
+One setting can move others. Low blue light, for example, also changes the colour temperature and the brightness of some monitors. Before such a change all of them are saved, and a restore checks all of them again. A monitor that falls silent for a while gets 20 seconds to come back.
+
+`live_changes_go_in_and_come_back` in `src/display/ddc.rs` tries this on the connected monitors. It is not part of the normal tests, because it writes to them.
 
 ## Folders
 

@@ -23,6 +23,12 @@ The code here is written new for this project. Thank you.
 > DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
 > OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Settings of Acer monitors
+
+Acer keeps settings such as Over Drive and low blue light behind numbers of its own. What those
+numbers mean was learned from [acer-display-center](https://github.com/sidhantjohnaind/acer-display-center),
+which is under the MIT License. None of its code is used here. Thank you.
+
 ## Rust packages
 
 The window is made with [egui](https://github.com/emilk/egui), the tray icon with
