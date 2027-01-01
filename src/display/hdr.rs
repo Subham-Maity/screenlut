@@ -129,7 +129,7 @@ pub fn white_nits(t: &Target) -> Option<f32> {
         ..Default::default()
     };
     let ok = unsafe { DisplayConfigGetDeviceInfo(&mut level.header) } == 0;
-    (ok && level.SDRWhiteLevel > 0).then(|| level.SDRWhiteLevel as f32 * 80.0 / 1000.0)
+    (ok && level.SDRWhiteLevel > 0).then_some(level.SDRWhiteLevel as f32 * 80.0 / 1000.0)
 }
 
 pub fn set_white_nits(t: &Target, nits: i32) -> Result<(), String> {
