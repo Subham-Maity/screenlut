@@ -3,8 +3,8 @@
 pub use super::icons::{draw_icon_inline, paint_icon, UiIcon};
 use super::theme::{bold, pal};
 use eframe::egui::{
-    self, vec2, Align, Color32, FontId, Frame, Layout, Margin, Rect,
-    Response, RichText, Sense, Stroke, StrokeKind, Ui,
+    self, vec2, Align, Color32, FontId, Frame, Layout, Margin, Rect, Response, RichText, Sense,
+    Stroke, StrokeKind, Ui,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +13,9 @@ pub enum Kind {
     Normal,
     Danger,
 }
+
+/// One field of a grid.
+pub type Cell<'a> = Box<dyn FnOnce(&mut Ui) + 'a>;
 
 pub fn heavy(text: impl Into<String>, size: f32) -> RichText {
     RichText::new(text).family(bold()).size(size)
@@ -58,14 +61,6 @@ pub fn app_card_frame(ui: &Ui) -> Frame {
         .stroke(Stroke::new(1.0, t.line))
         .corner_radius(12.0)
         .inner_margin(Margin::symmetric(18, 14))
-}
-
-pub fn app_subcard_frame(ui: &Ui) -> Frame {
-    let t = pal(ui);
-    Frame::new()
-        .fill(t.raised)
-        .corner_radius(10.0)
-        .inner_margin(Margin::symmetric(14, 10))
 }
 
 pub fn button(ui: &mut Ui, text: &str, kind: Kind) -> Response {
@@ -208,52 +203,6 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
     )
 }
 
-/// A large choice with one line of explanation.
-pub fn choice(ui: &mut Ui, title: &str, about: &str, selected: bool, width: f32) -> Response {
-    let t = pal(ui);
-    let pad = 14.0;
-    let head = ui.painter().layout(
-        title.to_string(),
-        FontId::new(14.5, bold()),
-        if selected { t.accent } else { t.text },
-        width - 2.0 * pad,
-    );
-    let body = ui.painter().layout(
-        about.to_string(),
-        FontId::proportional(12.5),
-        t.mute,
-        width - 2.0 * pad,
-    );
-    let height = (head.size().y + body.size().y + 26.0).max(80.0);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
-    ui.painter().rect(
-        rect,
-        10.0,
-        if selected {
-            t.accent_deep
-        } else if resp.hovered() {
-            t.hover
-        } else {
-            t.raised
-        },
-        Stroke::new(
-            1.0,
-            if selected || resp.has_focus() {
-                t.accent
-            } else {
-                t.line
-            },
-        ),
-        StrokeKind::Inside,
-    );
-    let at = rect.min + vec2(pad, 11.0);
-    let below = at + vec2(0.0, head.size().y + 3.0);
-    ui.painter().galley(at, head, t.text);
-    ui.painter().galley(below, body, t.mute);
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, title));
-    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 /// A coloured dot with its meaning in words next to it.
 pub fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
     let t = pal(ui);
@@ -266,7 +215,7 @@ pub fn status_dot(ui: &mut Ui, color: Color32, text: &str) {
 }
 
 /// Puts equal columns next to each other, and below each other in a narrow window.
-pub fn grid(ui: &mut Ui, min_width: f32, cells: Vec<Box<dyn FnOnce(&mut Ui) + '_>>) {
+pub fn grid(ui: &mut Ui, min_width: f32, cells: Vec<Cell<'_>>) {
     let gap = 10.0;
     let fit = (((ui.available_width() + gap) / (min_width + gap)) as usize).max(1);
     let per_row = fit.min(cells.len().max(1));
@@ -308,8 +257,14 @@ pub fn notice(ui: &mut Ui, text: &str, actions: impl FnOnce(&mut Ui)) {
 }
 
 /// A slider for a setting. True while it moves.
-pub fn slider(ui: &mut Ui, value: &mut i32, range: std::ops::RangeInclusive<i32>, unit: &str) -> bool {
-    ui.add(egui::Slider::new(value, range).suffix(unit)).changed()
+pub fn slider(
+    ui: &mut Ui,
+    value: &mut i32,
+    range: std::ops::RangeInclusive<i32>,
+    unit: &str,
+) -> bool {
+    ui.add(egui::Slider::new(value, range).suffix(unit))
+        .changed()
 }
 
 /// A wide picture with a name below it, as one large button. The second answer is the star.
@@ -330,15 +285,32 @@ pub fn tile(
         (_, true) => t.hover,
         _ => t.raised,
     };
-    let edge = if selected || resp.has_focus() { t.accent } else { t.line };
+    let edge = if selected || resp.has_focus() {
+        t.accent
+    } else {
+        t.line
+    };
     ui.painter().rect_filled(rect, 10.0, fill);
     let image = Rect::from_min_size(rect.min, vec2(width, image_h));
     if let Some(picture) = picture {
         let whole = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-        let round = egui::CornerRadius { nw: 10, ne: 10, sw: 0, se: 0 };
-        egui::Image::from_texture(picture).uv(whole).corner_radius(round).paint_at(ui, image);
+        let round = egui::CornerRadius {
+            nw: 10,
+            ne: 10,
+            sw: 0,
+            se: 0,
+        };
+        egui::Image::from_texture(picture)
+            .uv(whole)
+            .corner_radius(round)
+            .paint_at(ui, image);
     }
-    ui.painter().rect_stroke(rect, 10.0, Stroke::new(if selected { 1.5 } else { 1.0 }, edge), StrokeKind::Inside);
+    ui.painter().rect_stroke(
+        rect,
+        10.0,
+        Stroke::new(if selected { 1.5 } else { 1.0 }, edge),
+        StrokeKind::Inside,
+    );
     let words = |text: &str, font: FontId, color: Color32, width: f32| {
         let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
         job.wrap = egui::text::TextWrapping::truncate_at_width(width);
@@ -348,20 +320,41 @@ pub fn tile(
     let name_color = if selected { t.accent } else { t.text };
     let head = words(name, FontId::new(14.0, bold()), name_color, room - 24.0);
     let body = words(about, FontId::proportional(12.0), t.mute, room);
-    ui.painter().galley(image.left_bottom() + vec2(12.0, 9.0), head, t.text);
-    ui.painter().galley(image.left_bottom() + vec2(12.0, 31.0), body, t.mute);
+    ui.painter()
+        .galley(image.left_bottom() + vec2(12.0, 9.0), head, t.text);
+    ui.painter()
+        .galley(image.left_bottom() + vec2(12.0, 31.0), body, t.mute);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
 
     let mut starred = false;
     if let Some(on) = star {
         let at = Rect::from_center_size(image.right_bottom() + vec2(-20.0, 18.0), vec2(26.0, 26.0));
         let star = ui.interact(at, resp.id.with("star"), Sense::click());
-        let color = if on { t.accent } else if star.hovered() { t.text } else { t.mute };
+        let color = if on {
+            t.accent
+        } else if star.hovered() {
+            t.text
+        } else {
+            t.mute
+        };
         let icon = if on { UiIcon::StarFull } else { UiIcon::Star };
-        paint_icon(ui.painter(), Rect::from_center_size(at.center(), vec2(15.0, 15.0)), color, icon);
-        let what = if on { "Remove from favourites" } else { "Add to favourites" };
+        paint_icon(
+            ui.painter(),
+            Rect::from_center_size(at.center(), vec2(15.0, 15.0)),
+            color,
+            icon,
+        );
+        let what = if on {
+            "Remove from favourites"
+        } else {
+            "Add to favourites"
+        };
         star.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, what));
         starred = star.on_hover_text(what).clicked();
     }
-    (resp.on_hover_text(about).on_hover_cursor(egui::CursorIcon::PointingHand), starred)
+    (
+        resp.on_hover_text(about)
+            .on_hover_cursor(egui::CursorIcon::PointingHand),
+        starred,
+    )
 }

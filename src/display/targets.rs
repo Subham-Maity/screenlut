@@ -1,9 +1,9 @@
 //! The list of connected monitors, from the display configuration of Windows.
 
+use windows::core::BOOL;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, LPARAM, LUID, RECT};
 use windows::Win32::Graphics::Gdi::*;
-use windows::core::BOOL;
 
 #[derive(Debug, Clone)]
 pub struct Target {
@@ -39,7 +39,9 @@ fn paths() -> Option<(Vec<DISPLAYCONFIG_PATH_INFO>, Vec<DISPLAYCONFIG_MODE_INFO>
     for _ in 0..4 {
         let (mut path_count, mut mode_count) = (0, 0);
         unsafe {
-            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count) != ERROR_SUCCESS {
+            if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut path_count, &mut mode_count)
+                != ERROR_SUCCESS
+            {
                 return None;
             }
             let mut paths = vec![DISPLAYCONFIG_PATH_INFO::default(); path_count as usize];
@@ -142,16 +144,26 @@ pub fn handle_of(display: &str) -> Option<HMONITOR> {
         display: &'a str,
         found: Option<HMONITOR>,
     }
-    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, search: LPARAM) -> BOOL {
+    unsafe extern "system" fn each(
+        monitor: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        search: LPARAM,
+    ) -> BOOL {
         let search = &mut *(search.0 as *mut Search);
         let mut info = MONITORINFOEXW::default();
         info.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-        if GetMonitorInfoW(monitor, (&raw mut info).cast()).as_bool() && text(&info.szDevice) == search.display {
+        if GetMonitorInfoW(monitor, (&raw mut info).cast()).as_bool()
+            && text(&info.szDevice) == search.display
+        {
             search.found = Some(monitor);
         }
         true.into()
     }
-    let mut search = Search { display, found: None };
+    let mut search = Search {
+        display,
+        found: None,
+    };
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut search as isize));
     }

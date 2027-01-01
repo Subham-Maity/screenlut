@@ -25,7 +25,9 @@ pub struct Item {
 }
 
 pub fn beside_the_program() -> Option<PathBuf> {
-    let path = std::env::current_exe().ok()?.with_file_name("filters.slpack");
+    let path = std::env::current_exe()
+        .ok()?
+        .with_file_name("filters.slpack");
     path.is_file().then_some(path)
 }
 
@@ -107,7 +109,10 @@ mod tests {
             id: id.into(),
             name: "Name".into(),
             about: "About".into(),
-            effects: Effects { clarity: 0.25, ..Default::default() },
+            effects: Effects {
+                clarity: 0.25,
+                ..Default::default()
+            },
         };
         let dark = Lut3d::from_fn(SIZE, |c| c.map(|v| v * 0.5));
         let data = build(&[(item("one"), Lut3d::identity()), (item("two"), dark)]);

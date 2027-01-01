@@ -81,7 +81,11 @@ fn plausible(feature: Feature, value: u32, max: u32) -> Option<Control> {
         _ => (1..=10_000).contains(&max) && value <= max,
     };
     good.then_some(Control {
-        value: if feature == Feature::Preset { value & 0xFF } else { value } as i32,
+        value: if feature == Feature::Preset {
+            value & 0xFF
+        } else {
+            value
+        } as i32,
         max: max as i32,
         locked: false,
     })
@@ -94,7 +98,12 @@ fn read_twice(monitor: HANDLE, feature: Feature) -> Option<Control> {
 
 /// One of these runs per monitor, because each answer takes a while and some never come.
 pub fn run(target: Target, store: Arc<Mutex<Store>>, jobs: Receiver<Job>, tell: impl Fn(Answer)) {
-    let mut line = Line { target, store, tell, known: BTreeMap::new() };
+    let mut line = Line {
+        target,
+        store,
+        tell,
+        known: BTreeMap::new(),
+    };
     let mut waiting: BTreeMap<Feature, i32> = BTreeMap::new();
     loop {
         let job = if waiting.is_empty() {
@@ -133,7 +142,14 @@ impl<T: Fn(Answer)> Line<T> {
         self.known.clear();
         if self.target.laptop {
             if let Some(value) = laptop::brightness() {
-                self.known.insert(Feature::Brightness, Control { value, max: 100, locked: false });
+                self.known.insert(
+                    Feature::Brightness,
+                    Control {
+                        value,
+                        max: 100,
+                        locked: false,
+                    },
+                );
             }
         } else if let Some(handles) = Handles::open(&self.target.display) {
             // Without the trace on disk nothing would stop a second crash
@@ -162,24 +178,41 @@ impl<T: Fn(Answer)> Line<T> {
         if self.target.laptop {
             return feature == Feature::Brightness && laptop::set_brightness(value);
         }
-        let Some(handles) = Handles::open(&self.target.display) else { return false };
-        let (Some(monitor), Some(code)) = (handles.only(), feature.code()) else { return false };
+        let Some(handles) = Handles::open(&self.target.display) else {
+            return false;
+        };
+        let (Some(monitor), Some(code)) = (handles.only(), feature.code()) else {
+            return false;
+        };
         let ok = unsafe { SetVCPFeature(monitor, code, value as u32) } != 0;
         std::thread::sleep(PAUSE);
         ok
     }
 
     fn set(&mut self, feature: Feature, value: i32) {
-        let Some(control) = self.known.get(&feature).copied() else { return };
+        let Some(control) = self.known.get(&feature).copied() else {
+            return;
+        };
         let free = matches!(feature, Feature::Preset | Feature::Gamma);
-        let value = if free { value } else { value.clamp(0, control.max) };
+        let value = if free {
+            value
+        } else {
+            value.clamp(0, control.max)
+        };
         let Some(now) = self.now(feature) else {
-            (self.tell)(Answer::Problem(format!("{} doesn't answer right now.", self.target.name)));
+            (self.tell)(Answer::Problem(format!(
+                "{} doesn't answer right now.",
+                self.target.name
+            )));
             (self.tell)(Answer::Control(feature, control));
             return;
         };
         if now != value {
-            let saved = self.store.lock().unwrap().before_change(&self.target.key, feature, now);
+            let saved = self
+                .store
+                .lock()
+                .unwrap()
+                .before_change(&self.target.key, feature, now);
             if let Err(problem) = saved {
                 (self.tell)(Answer::Problem(problem));
                 (self.tell)(Answer::Control(feature, control));
@@ -198,7 +231,11 @@ impl<T: Fn(Answer)> Line<T> {
             value = self.now(feature);
         }
         let value = value.unwrap_or(wanted);
-        let control = Control { value, max, locked: value != wanted };
+        let control = Control {
+            value,
+            max,
+            locked: value != wanted,
+        };
         self.known.insert(feature, control);
         (self.tell)(Answer::Control(feature, control));
     }
@@ -211,7 +248,10 @@ impl<T: Fn(Answer)> Line<T> {
             let done = self.now(*feature) == Some(*value)
                 || (self.write(*feature, *value) && self.now(*feature) == Some(*value));
             if done {
-                self.store.lock().unwrap().restored(&self.target.key, *feature);
+                self.store
+                    .lock()
+                    .unwrap()
+                    .restored(&self.target.key, *feature);
             } else {
                 (self.tell)(Answer::Problem(format!(
                     "{} didn't take its old value back. Try again when HDR is off.",

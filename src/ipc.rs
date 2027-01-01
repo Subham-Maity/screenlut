@@ -125,6 +125,9 @@ mod tests {
         send(&mut pipe, &ToFilter::Stop).unwrap();
         let mut seen = Vec::new();
         read_all(pipe.as_slice(), |m: ToFilter| seen.push(m));
-        assert!(matches!(seen.as_slice(), [ToFilter::Setup(_), ToFilter::Stop]));
+        assert!(matches!(
+            seen.as_slice(),
+            [ToFilter::Setup(_), ToFilter::Stop]
+        ));
     }
 }

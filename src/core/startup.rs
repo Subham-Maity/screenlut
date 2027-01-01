@@ -14,7 +14,9 @@ pub fn set(on: bool) -> bool {
             let result = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, NAME);
             return result == ERROR_SUCCESS || result == ERROR_FILE_NOT_FOUND;
         }
-        let Ok(path) = std::env::current_exe() else { return false };
+        let Ok(path) = std::env::current_exe() else {
+            return false;
+        };
         let command = HSTRING::from(format!("\"{}\" --tray", path.display()));
         let bytes = (command.len() + 1) * 2;
         RegSetKeyValueW(

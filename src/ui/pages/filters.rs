@@ -9,20 +9,28 @@ use eframe::egui::{self, vec2, TextEdit, Ui};
 use std::cell::RefCell;
 
 pub fn page(ui: &mut Ui, v: &mut View) {
-    title_row(ui, "Filters", "Pick a look. It changes the picture at once.", |ui| {
-        if button(ui, "Import", Kind::Normal).on_hover_text("A .screenlut preset or a .cube table").clicked() {
-            if let Some(path) = dialogs::open() {
-                match user::import(&path) {
-                    Ok(id) => {
-                        v.presets_changed();
-                        v.pick(&id);
-                        v.say = Some(format!("{} is imported.", v.library.name(&id)));
+    title_row(
+        ui,
+        "Filters",
+        "Pick a look. It changes the picture at once.",
+        |ui| {
+            if button(ui, "Import", Kind::Normal)
+                .on_hover_text("A .screenlut preset or a .cube table")
+                .clicked()
+            {
+                if let Some(path) = dialogs::open() {
+                    match user::import(&path) {
+                        Ok(id) => {
+                            v.presets_changed();
+                            v.pick(&id);
+                            v.say = Some(format!("{} is imported.", v.library.name(&id)));
+                        }
+                        Err(problem) => v.say = Some(problem),
                     }
-                    Err(problem) => v.say = Some(problem),
                 }
             }
-        }
-    });
+        },
+    );
     if v.settings.auto.on {
         let text = if v.hdr() {
             "Auto mode is on. This changes the filter for HDR."
@@ -43,7 +51,13 @@ pub fn page(ui: &mut Ui, v: &mut View) {
 }
 
 fn group(ui: &mut Ui, v: &mut View, kind: FilterKind, title: &str) {
-    let entries: Vec<_> = v.library.entries().iter().filter(|e| e.kind == kind).cloned().collect();
+    let entries: Vec<_> = v
+        .library
+        .entries()
+        .iter()
+        .filter(|e| e.kind == kind)
+        .cloned()
+        .collect();
     if entries.is_empty() {
         return;
     }
@@ -52,22 +66,31 @@ fn group(ui: &mut Ui, v: &mut View, kind: FilterKind, title: &str) {
     ui.add_space(4.0);
     let (library, now) = (v.library.clone(), v.look().filter.clone());
     let ctx = ui.ctx().clone();
-    let pictures: Vec<_> = entries.iter().map(|e| v.previews.tile(&ctx, &library, &e.id).cloned()).collect();
+    let pictures: Vec<_> = entries
+        .iter()
+        .map(|e| v.previews.tile(&ctx, &library, &e.id).cloned())
+        .collect();
     let stars: Vec<bool> = entries.iter().map(|e| v.is_star(&e.id)).collect();
     let (picked, starred) = (RefCell::new(None), RefCell::new(None));
     let cells = entries.iter().enumerate().map(|(i, e)| {
         let (picked, starred, pictures, stars, now) = (&picked, &starred, &pictures, &stars, &now);
         Box::new(move |ui: &mut Ui| {
             ui.add_enabled_ui(e.usable, |ui| {
-                let (resp, star) =
-                    tile(ui, pictures[i].as_ref(), &e.name, &e.about, e.id == *now, Some(stars[i]));
+                let (resp, star) = tile(
+                    ui,
+                    pictures[i].as_ref(),
+                    &e.name,
+                    &e.about,
+                    e.id == *now,
+                    Some(stars[i]),
+                );
                 if star {
                     *starred.borrow_mut() = Some(e.id.clone());
                 } else if resp.clicked() {
                     *picked.borrow_mut() = Some(e.id.clone());
                 }
             });
-        }) as Box<dyn FnOnce(&mut Ui)>
+        }) as Cell
     });
     grid(ui, 200.0, cells.collect());
     if let Some(id) = starred.into_inner() {
@@ -79,7 +102,9 @@ fn group(ui: &mut Ui, v: &mut View, kind: FilterKind, title: &str) {
 }
 
 fn chosen(ui: &mut Ui, v: &mut View) {
-    let Some(entry) = v.library.find(&v.look().filter).cloned() else { return };
+    let Some(entry) = v.library.find(&v.look().filter).cloned() else {
+        return;
+    };
     let look = v.look().clone();
     card(ui, |ui| {
         let t = pal(ui);
@@ -132,13 +157,16 @@ fn sliders(ui: &mut Ui, v: &mut View) {
     ];
     ui.spacing_mut().slider_width = (ui.available_width() - 190.0).clamp(90.0, 260.0);
     let mut changed = false;
-    egui::Grid::new("tweaks").num_columns(2).spacing([14.0, 1.0]).show(ui, |ui| {
-        for (name, value, low, unit) in rows {
-            ui.label(name);
-            changed |= slider(ui, value, low..=100, unit);
-            ui.end_row();
-        }
-    });
+    egui::Grid::new("tweaks")
+        .num_columns(2)
+        .spacing([14.0, 1.0])
+        .show(ui, |ui| {
+            for (name, value, low, unit) in rows {
+                ui.label(name);
+                changed |= slider(ui, value, low..=100, unit);
+                ui.end_row();
+            }
+        });
     if changed {
         *v.look_mut() = look;
     }
@@ -146,7 +174,11 @@ fn sliders(ui: &mut Ui, v: &mut View) {
 
 fn actions(ui: &mut Ui, v: &mut View, id: &str, kind: FilterKind, name: &str, look: &Look) {
     if let Some((rename, mut text)) = v.naming.clone() {
-        let field = ui.add(TextEdit::singleline(&mut text).hint_text("Name of the preset").desired_width(240.0));
+        let field = ui.add(
+            TextEdit::singleline(&mut text)
+                .hint_text("Name of the preset")
+                .desired_width(240.0),
+        );
         if text.is_empty() {
             field.request_focus();
         }
@@ -155,7 +187,9 @@ fn actions(ui: &mut Ui, v: &mut View, id: &str, kind: FilterKind, name: &str, lo
         if button(ui, "Save", Kind::Primary).clicked() || enter {
             let result = match &rename {
                 Some(id) => user::rename(id, &text).map(|()| id.clone()),
-                None => user::Preset::new(&text, &v.library.flattened(look)).and_then(|p| user::add(&p)),
+                None => {
+                    user::Preset::new(&text, &v.library.flattened(look)).and_then(|p| user::add(&p))
+                }
             };
             match result {
                 Ok(new) => {

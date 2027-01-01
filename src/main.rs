@@ -16,6 +16,7 @@ fn main() {
         Some("ui") => screenlut::ui::run(page, false),
         // The window alone with made-up values, for pictures of the pages
         _ if has("--demo") => screenlut::ui::run(page, true),
+        _ if has("--goodbye") => screenlut::core::goodbye(),
         _ => screenlut::core::run(has("--tray"), page),
     };
     std::process::exit(code);
@@ -24,14 +25,23 @@ fn main() {
 /// Nobody sees the output of a program without a console, so a crash leaves a note in a file.
 fn keep_last_words() {
     std::panic::set_hook(Box::new(|info| {
-        let place = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_default();
+        let place = info
+            .location()
+            .map(|l| format!("{}:{}", l.file(), l.line()))
+            .unwrap_or_default();
         let text = info
             .payload()
             .downcast_ref::<&str>()
             .map(|s| s.to_string())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_default();
-        let note = format!("ScreenLUT {} stopped at {place}: {text}\n", env!("CARGO_PKG_VERSION"));
-        let _ = screenlut::files::write_atomic(&screenlut::files::home().join("crash.txt"), note.as_bytes());
+        let note = format!(
+            "ScreenLUT {} stopped at {place}: {text}\n",
+            env!("CARGO_PKG_VERSION")
+        );
+        let _ = screenlut::files::write_atomic(
+            &screenlut::files::home().join("crash.txt"),
+            note.as_bytes(),
+        );
     }));
 }

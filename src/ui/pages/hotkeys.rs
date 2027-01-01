@@ -8,22 +8,37 @@ use eframe::egui::{Event, Key, Ui};
 
 const ROWS: [(Action, &str, &str); 3] = [
     (Action::Filter, "Filter on and off", ""),
-    (Action::Next, "Next filter", "Goes through your favourites, or through all filters when you have none."),
-    (Action::Panic, "Put everything back", "Filter off and your original monitor settings back. Works even when the window hangs."),
+    (
+        Action::Next,
+        "Next filter",
+        "Goes through your favourites, or through all filters when you have none.",
+    ),
+    (
+        Action::Panic,
+        "Put everything back",
+        "Filter off and your original monitor settings back. Works even when the window hangs.",
+    ),
 ];
 
 pub fn page(ui: &mut Ui, v: &mut View) {
-    title_row(ui, "Hotkeys", "They work in every program, also in full screen.", |ui| {
-        if button(ui, "Use the original ones", Kind::Normal).clicked() {
-            v.settings.hotkeys = Default::default();
-        }
-    });
+    title_row(
+        ui,
+        "Hotkeys",
+        "They work in every program, also in full screen.",
+        |ui| {
+            if button(ui, "Use the original ones", Kind::Normal).clicked() {
+                v.settings.hotkeys = Default::default();
+            }
+        },
+    );
     if let Some(action) = v.recording {
         if let Some(pressed) = pressed(ui) {
             v.recording = None;
             match pressed {
                 Some(text) if parse_hotkey(&text).is_some() => set(v, action, text),
-                Some(_) => v.say = Some("Use at least Ctrl or Alt together with another key.".into()),
+                Some(_) => {
+                    v.say = Some("Use at least Ctrl or Alt together with another key.".into())
+                }
                 None => {}
             }
             v.flush();
@@ -33,7 +48,11 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     card(ui, |ui| {
         for (action, title, about) in ROWS {
             let taken = v.snap.taken.contains(&action);
-            let about = if taken { "Another program already uses these keys. Pick other ones." } else { about };
+            let about = if taken {
+                "Another program already uses these keys. Pick other ones."
+            } else {
+                about
+            };
             setting(ui, title, about, |ui| {
                 let recording = v.recording == Some(action);
                 let text = match v.settings.hotkeys.get(action) {
@@ -51,7 +70,9 @@ pub fn page(ui: &mut Ui, v: &mut View) {
 }
 
 fn set(v: &mut View, action: Action, text: String) {
-    let same = Action::ALL.iter().any(|a| *a != action && v.settings.hotkeys.get(*a) == text);
+    let same = Action::ALL
+        .iter()
+        .any(|a| *a != action && v.settings.hotkeys.get(*a) == text);
     if same {
         v.say = Some("These keys already do something else here.".into());
     } else {
@@ -63,12 +84,24 @@ fn set(v: &mut View, action: Action, text: String) {
 fn pressed(ui: &Ui) -> Option<Option<String>> {
     ui.input(|input| {
         input.events.iter().find_map(|event| {
-            let Event::Key { key, pressed: true, modifiers, .. } = event else { return None };
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = event
+            else {
+                return None;
+            };
             if *key == Key::Escape {
                 return Some(None);
             }
             let mut text = String::new();
-            for (on, name) in [(modifiers.ctrl, "Ctrl+"), (modifiers.alt, "Alt+"), (modifiers.shift, "Shift+")] {
+            for (on, name) in [
+                (modifiers.ctrl, "Ctrl+"),
+                (modifiers.alt, "Alt+"),
+                (modifiers.shift, "Shift+"),
+            ] {
                 if on {
                     text += name;
                 }

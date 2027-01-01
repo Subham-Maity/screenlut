@@ -5,7 +5,11 @@ use crate::ipc::{Method, Phase, Stats};
 use crate::state::{FilterState, Settings, Snapshot};
 
 fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
-    let control = |value, max| Control { value, max, locked: false };
+    let control = |value, max| Control {
+        value,
+        max,
+        locked: false,
+    };
     Monitor {
         key: display.into(),
         name: name.into(),
@@ -30,6 +34,12 @@ fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
     }
 }
 
+/// The version of Windows, its build, and the graphics cards.
+pub fn pc() -> ((String, u32), Vec<String>) {
+    let windows = "Windows 11 25H2, build 26200".to_string();
+    ((windows, 26200), vec!["Example graphics card".into()])
+}
+
 pub fn snapshot() -> Snapshot {
     let stats = |display: &str, fps, frames| Stats {
         display: display.into(),
@@ -43,7 +53,9 @@ pub fn snapshot() -> Snapshot {
     let mut settings = Settings {
         welcomed: std::env::var_os("SCREENLUT_DEMO_WELCOME").is_none(),
         dark: !light,
-        favourites: ["teal-and-amber", "warm-evening", "black-and-white"].map(String::from).into(),
+        favourites: ["teal-and-amber", "warm-evening", "black-and-white"]
+            .map(String::from)
+            .into(),
         ..Default::default()
     };
     settings.auto.on = std::env::var_os("SCREENLUT_DEMO_AUTO").is_some();

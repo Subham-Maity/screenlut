@@ -21,8 +21,6 @@ pub struct Palette {
     pub danger: Color32,
     pub danger_deep: Color32,
     pub good: Color32,
-    /// Lines and bars in graphs
-    pub mark: Color32,
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -44,7 +42,6 @@ const DARK: Palette = Palette {
     danger: hex(0xf0796b),
     danger_deep: hex(0x3b2020),
     good: hex(0x7ccba2),
-    mark: hex(0xc08c37),
 };
 
 const LIGHT: Palette = Palette {
@@ -62,7 +59,6 @@ const LIGHT: Palette = Palette {
     danger: hex(0xb3372a),
     danger_deep: hex(0xfae3e0),
     good: hex(0x25744c),
-    mark: hex(0x8f651a),
 };
 
 fn palette(dark: bool) -> Palette {

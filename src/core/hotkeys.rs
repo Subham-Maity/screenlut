@@ -52,7 +52,10 @@ fn key_code(name: &str) -> Option<u32> {
     if let Some(n) = name.strip_prefix('F').and_then(|n| n.parse::<u32>().ok()) {
         return (1..=24).contains(&n).then(|| VK_F1.0 as u32 + n - 1);
     }
-    NAMED.iter().find(|(n, _)| *n == name).map(|(_, key)| key.0 as u32)
+    NAMED
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, key)| key.0 as u32)
 }
 
 /// Registers all hotkeys and gives back the ones that another program already has.
@@ -90,9 +93,20 @@ mod tests {
     fn hotkeys_are_read() {
         let keys = Hotkeys::default();
         assert!(Action::ALL.iter().all(|a| parse(keys.get(*a)).is_some()));
-        assert_eq!(parse("Ctrl+Alt+F"), Some((MOD_CONTROL | MOD_ALT, b'F' as u32)));
+        assert_eq!(
+            parse("Ctrl+Alt+F"),
+            Some((MOD_CONTROL | MOD_ALT, b'F' as u32))
+        );
         assert_eq!(parse("F9"), Some((HOT_KEY_MODIFIERS(0), VK_F9.0 as u32)));
-        for bad in ["", "F", "Shift+A", "Ctrl", "Ctrl+A+B", "Ctrl+Hello", "Ctrl+F25"] {
+        for bad in [
+            "",
+            "F",
+            "Shift+A",
+            "Ctrl",
+            "Ctrl+A+B",
+            "Ctrl+Hello",
+            "Ctrl+F25",
+        ] {
             assert!(parse(bad).is_none(), "{bad}");
         }
     }

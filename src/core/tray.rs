@@ -52,7 +52,11 @@ impl Tray {
             .with_menu_on_left_click(false)
             .build()
             .ok()?;
-        Some(Self { icon, shown: None, items: Vec::new() })
+        Some(Self {
+            icon,
+            shown: None,
+            items: Vec::new(),
+        })
     }
 
     /// What the user clicked since the last call.
@@ -86,13 +90,22 @@ impl Tray {
         out
     }
 
-    pub fn refresh(&mut self, settings: &Settings, filter: &FilterState, monitors: &[Monitor], library: &Library, line: &str) {
+    pub fn refresh(
+        &mut self,
+        settings: &Settings,
+        filter: &FilterState,
+        monitors: &[Monitor],
+        library: &Library,
+        line: &str,
+    ) {
         let hdr = monitors.first().is_some_and(|m| m.hdr);
         // Favourites, or the first few when there are none
         let filters = library
             .entries()
             .iter()
-            .filter(|e| e.usable && (settings.favourites.is_empty() || settings.favourites.contains(&e.id)))
+            .filter(|e| {
+                e.usable && (settings.favourites.is_empty() || settings.favourites.contains(&e.id))
+            })
             .take(10)
             .map(|e| (e.id.clone(), e.name.clone()))
             .collect();
@@ -166,7 +179,8 @@ fn picture(on: bool) -> Option<Icon> {
             let screen = (2..30).contains(&x) && (5..23).contains(&y);
             let inner = (4..28).contains(&x) && (7..21).contains(&y);
             let corner = (x == 2 || x == 29) && (y == 5 || y == 22);
-            let foot = (14..18).contains(&x) && (23..26).contains(&y) || (9..23).contains(&x) && (26..28).contains(&y);
+            let foot = (14..18).contains(&x) && (23..26).contains(&y)
+                || (9..23).contains(&x) && (26..28).contains(&y);
             let right = x * 5 + y > 94;
             let colour = match (screen && !corner, inner, on, right) {
                 (true, true, true, true) => [232, 170, 92],

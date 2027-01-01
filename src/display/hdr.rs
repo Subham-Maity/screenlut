@@ -38,7 +38,8 @@ struct White {
     last: u8,
 }
 
-const _: () = assert!(size_of::<Color2>() == 36 && size_of::<Switch>() == 24 && size_of::<White>() == 28);
+const _: () =
+    assert!(size_of::<Color2>() == 36 && size_of::<Switch>() == 24 && size_of::<White>() == 28);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct State {
@@ -94,7 +95,11 @@ pub fn set(t: &Target, on: bool) -> Result<(), String> {
     if on && !now.supported {
         return Err("This monitor doesn't support HDR.".into());
     }
-    let kind = if now.newer { SET_HDR } else { DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE.0 };
+    let kind = if now.newer {
+        SET_HDR
+    } else {
+        DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE.0
+    };
     let request = Switch {
         header: header(kind, size_of::<Switch>(), t.adapter, t.id),
         on: on as u32,
@@ -138,7 +143,9 @@ pub fn set_white_nits(t: &Target, nits: i32) -> Result<(), String> {
     if code == 0 {
         Ok(())
     } else {
-        Err(format!("Windows refused to change the SDR brightness (error {code})."))
+        Err(format!(
+            "Windows refused to change the SDR brightness (error {code})."
+        ))
     }
 }
 

@@ -1,7 +1,8 @@
 //! The process that is always there: tray, hotkeys, monitors, settings, and the watchdog over the
 //! other two. Its main thread never waits for anything, so the panic hotkey always works.
 
-pub mod app;
+mod actions;
+mod app;
 mod child;
 mod foreground;
 mod hotkeys;
@@ -19,7 +20,7 @@ use std::cell::RefCell;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const CLASS: PCWSTR = w!("ScreenLUT.Core");
@@ -28,11 +29,14 @@ const CLASS: PCWSTR = w!("ScreenLUT.Core");
 const WAKE: u32 = WM_APP + 1;
 const OPEN: u32 = WM_APP + 2;
 const FRONT: u32 = WM_APP + 3;
+const GOODBYE: u32 = WM_APP + 4;
 
 /// Timers of our own window
 const TICK: usize = 1;
 const SETTLE: usize = 2;
 const SAVE: usize = 3;
+const UNINSTALL: usize = 4;
+const LEAVE: usize = 5;
 
 /// What other threads report.
 pub enum Event {
@@ -66,6 +70,12 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         FRONT => {
             with_app(App::front_changed);
         }
+        GOODBYE => {
+            with_app(App::goodbye);
+        }
+        WM_CLOSE => {
+            with_app(App::leave);
+        }
         WM_HOTKEY => {
             with_app(|app| app.hotkey(w.0));
         }
@@ -78,8 +88,14 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         }
         WM_QUERYENDSESSION => return LRESULT(1),
         WM_ENDSESSION => {
+            // An installer that replaces the program asks in the same way, but Windows goes on
+            let only_us = l.0 as u32 & ENDSESSION_CLOSEAPP != 0;
             if w.0 != 0 {
-                with_app(App::windows_ends);
+                with_app(if only_us {
+                    App::leave
+                } else {
+                    App::windows_ends
+                });
             }
         }
         _ => return DefWindowProcW(window, message, w, l),
@@ -108,13 +124,47 @@ fn hand_over(tray_only: bool) -> bool {
     }
 }
 
+/// For the uninstaller: everything back to how it was, then the end.
+pub fn goodbye() -> i32 {
+    let Ok(window) = (unsafe { FindWindowW(CLASS, None) }) else {
+        return start(Start::Goodbye);
+    };
+    unsafe {
+        let mut id = 0;
+        GetWindowThreadProcessId(window, Some(&mut id));
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, false, id);
+        let _ = PostMessageW(Some(window), GOODBYE, WPARAM(0), LPARAM(0));
+        if let Ok(process) = process {
+            WaitForSingleObject(process, 10_000);
+            let _ = CloseHandle(process);
+        }
+    }
+    0
+}
+
 /// `page` opens the window there. Without `tray_only` the window opens in any case.
 pub fn run(tray_only: bool, page: Option<String>) -> i32 {
     if hand_over(tray_only) {
         return 0;
     }
+    start(if tray_only {
+        Start::Tray
+    } else {
+        Start::Window(page)
+    })
+}
+
+enum Start {
+    Tray,
+    Window(Option<String>),
+    Goodbye,
+}
+
+fn start(how: Start) -> i32 {
     let window = unsafe {
-        let Ok(instance) = GetModuleHandleW(None) else { return 1 };
+        let Ok(instance) = GetModuleHandleW(None) else {
+            return 1;
+        };
         let class = WNDCLASSW {
             lpfnWndProc: Some(answer),
             hInstance: instance.into(),
@@ -143,8 +193,13 @@ pub fn run(tray_only: bool, page: Option<String>) -> i32 {
     let Ok(app) = App::new(window) else { return 1 };
     APP.set(Some(app));
     with_app(|app| {
+        if let Start::Goodbye = how {
+            // The list of monitors arrives in a moment
+            app.timer_in(UNINSTALL, 1500);
+            return;
+        }
         app.start();
-        if !tray_only {
+        if let Start::Window(page) = how {
             app.open_window(page);
         }
     });

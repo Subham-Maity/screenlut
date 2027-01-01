@@ -50,7 +50,11 @@ impl Lut3d {
         let mut low = [0usize; 3];
         let mut part = [0f32; 3];
         for i in 0..3 {
-            let v = if c[i].is_nan() { 0.0 } else { c[i].clamp(0.0, 1.0) * top };
+            let v = if c[i].is_nan() {
+                0.0
+            } else {
+                c[i].clamp(0.0, 1.0) * top
+            };
             low[i] = (v as usize).min(self.size - 2);
             part[i] = v - low[i] as f32;
         }
@@ -75,9 +79,8 @@ impl Lut3d {
             (at(0, 1, 0), at(1, 1, 0), g, r, b)
         };
         let (dark, bright) = (at(0, 0, 0), at(1, 1, 1));
-        [0, 1, 2].map(|i| {
-            dark[i] * (1.0 - a) + one[i] * (a - mid) + two[i] * (mid - z) + bright[i] * z
-        })
+        [0, 1, 2]
+            .map(|i| dark[i] * (1.0 - a) + one[i] * (a - mid) + two[i] * (mid - z) + bright[i] * z)
     }
 
     /// The same table with `SIZE` points per side.
@@ -166,7 +169,12 @@ mod tests {
     #[test]
     fn order_of_the_axes_is_right() {
         let lut = Lut3d::from_fn(5, |[r, g, b]| [b, r, g]);
-        for c in [[0.1, 0.5, 0.9], [0.9, 0.1, 0.5], [0.5, 0.9, 0.1], [0.2, 0.9, 0.6]] {
+        for c in [
+            [0.1, 0.5, 0.9],
+            [0.9, 0.1, 0.5],
+            [0.5, 0.9, 0.1],
+            [0.2, 0.9, 0.6],
+        ] {
             let out = lut.sample(c);
             for (got, want) in out.iter().zip([c[2], c[0], c[1]]) {
                 assert!((got - want).abs() < 1e-5, "{c:?} -> {out:?}");
@@ -178,7 +186,10 @@ mod tests {
     fn half_floats_are_close() {
         for i in -200..=400 {
             let v = i as f32 / 200.0;
-            assert!((unhalf(half(v)) - v).abs() <= v.abs() / 2000.0 + 1e-6, "{v}");
+            assert!(
+                (unhalf(half(v)) - v).abs() <= v.abs() / 2000.0 + 1e-6,
+                "{v}"
+            );
         }
         assert_eq!(half(1.0), 0x3c00);
         assert_eq!(half(0.0), 0);

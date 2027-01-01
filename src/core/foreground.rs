@@ -40,7 +40,15 @@ impl Drop for Watch {
     }
 }
 
-unsafe extern "system" fn changed(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn changed(
+    _: HWINEVENTHOOK,
+    _: u32,
+    _: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    _: u32,
+) {
     let (window, message) = TELL.get();
     let _ = PostMessageW(Some(window), message, WPARAM(0), LPARAM(0));
 }
@@ -53,8 +61,12 @@ pub fn program() -> Option<String> {
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
         let mut path = [0u16; 1024];
         let mut length = path.len() as u32;
-        let result =
-            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let result = QueryFullProcessImageNameW(
+            process,
+            PROCESS_NAME_WIN32,
+            PWSTR(path.as_mut_ptr()),
+            &mut length,
+        );
         let _ = CloseHandle(process);
         result.ok()?;
         let path = String::from_utf16_lossy(&path[..length as usize]);

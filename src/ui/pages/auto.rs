@@ -8,7 +8,12 @@ use crate::ui::view::View;
 use eframe::egui::{ComboBox, RichText, TextEdit, Ui};
 
 pub fn page(ui: &mut Ui, v: &mut View) {
-    title_row(ui, "Auto mode", "Its own filter for SDR and for HDR.", |_| {});
+    title_row(
+        ui,
+        "Auto mode",
+        "Its own filter for SDR and for HDR.",
+        |_| {},
+    );
     card(ui, |ui| {
         let about = "The filter changes by itself when Windows switches HDR on or off. ScreenLUT never switches HDR for you here.";
         toggle_setting(ui, "Auto mode", about, &mut v.settings.auto.on);
@@ -24,7 +29,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     let auto = &mut v.settings.auto;
     let on = auto.on;
     let (sdr, hdr) = (&mut auto.sdr, &mut auto.hdr);
-    let cells: Vec<Box<dyn FnOnce(&mut Ui) + '_>> = vec![
+    let cells: Vec<Cell<'_>> = vec![
         Box::new(|ui| mode(ui, "SDR", on, !now, sdr, &names)),
         Box::new(|ui| mode(ui, "HDR", on, now, hdr, &names)),
     ];
@@ -38,19 +43,34 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             "Windows only gives programs a few seconds, so this can't be promised.",
             &mut v.settings.hdr_off_at_shutdown,
         );
-        setting(ui, "White in HDR", "Films use 203 nits. Pick the other one when a film looks too dark or too pale.", |ui| {
-            let value = &mut v.settings.anchor;
-            for (anchor, text) in [(Anchor::Windows, "As in Windows"), (Anchor::Film, "As in films")] {
-                if chip(ui, text, *value == anchor).clicked() {
-                    *value = anchor;
+        setting(
+            ui,
+            "White in HDR",
+            "Films use 203 nits. Pick the other one when a film looks too dark or too pale.",
+            |ui| {
+                let value = &mut v.settings.anchor;
+                for (anchor, text) in [
+                    (Anchor::Windows, "As in Windows"),
+                    (Anchor::Film, "As in films"),
+                ] {
+                    if chip(ui, text, *value == anchor).clicked() {
+                        *value = anchor;
+                    }
                 }
-            }
-        });
+            },
+        );
     });
     programs(ui, v);
 }
 
-fn mode(ui: &mut Ui, title: &str, on: bool, current: bool, m: &mut Mode, names: &[(String, String)]) {
+fn mode(
+    ui: &mut Ui,
+    title: &str,
+    on: bool,
+    current: bool,
+    m: &mut Mode,
+    names: &[(String, String)],
+) {
     app_card_frame(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let t = pal(ui);
@@ -63,15 +83,21 @@ fn mode(ui: &mut Ui, title: &str, on: bool, current: bool, m: &mut Mode, names: 
         ui.add_enabled_ui(on, |ui| {
             ui.push_id(title, |ui| {
                 setting(ui, "Filter", "", |ui| {
-                    let name = names.iter().find(|(id, _)| *id == m.look.filter).map_or("Pick one", |(_, n)| n);
-                    ComboBox::from_id_salt("filter").width(150.0).selected_text(name).show_ui(ui, |ui| {
-                        for (id, name) in names {
-                            if ui.selectable_label(*id == m.look.filter, name).clicked() {
-                                m.look.filter = id.clone();
-                                m.look.tweaks = Default::default();
+                    let name = names
+                        .iter()
+                        .find(|(id, _)| *id == m.look.filter)
+                        .map_or("Pick one", |(_, n)| n);
+                    ComboBox::from_id_salt("filter")
+                        .width(150.0)
+                        .selected_text(name)
+                        .show_ui(ui, |ui| {
+                            for (id, name) in names {
+                                if ui.selectable_label(*id == m.look.filter, name).clicked() {
+                                    m.look.filter = id.clone();
+                                    m.look.tweaks = Default::default();
+                                }
                             }
-                        }
-                    });
+                        });
                 });
                 ui.spacing_mut().slider_width = 90.0;
                 setting(ui, "Strength", "", |ui| {
@@ -112,14 +138,26 @@ fn programs(ui: &mut Ui, v: &mut View) {
             v.settings.pause_for.remove(i);
         }
         ui.horizontal(|ui| {
-            ui.add(TextEdit::singleline(&mut v.new_program).hint_text("game.exe").desired_width(310.0));
+            ui.add(
+                TextEdit::singleline(&mut v.new_program)
+                    .hint_text("game.exe")
+                    .desired_width(310.0),
+            );
             if button(ui, "Add", Kind::Normal).clicked() {
                 let mut name = v.new_program.trim().trim_matches('"').to_string();
-                name = name.rsplit(['\\', '/']).next().unwrap_or_default().to_string();
+                name = name
+                    .rsplit(['\\', '/'])
+                    .next()
+                    .unwrap_or_default()
+                    .to_string();
                 if !name.is_empty() && !name.contains('.') {
                     name += ".exe";
                 }
-                let known = v.settings.pause_for.iter().any(|p| p.eq_ignore_ascii_case(&name));
+                let known = v
+                    .settings
+                    .pause_for
+                    .iter()
+                    .any(|p| p.eq_ignore_ascii_case(&name));
                 if !name.is_empty() && !known {
                     v.settings.pause_for.push(name);
                 }

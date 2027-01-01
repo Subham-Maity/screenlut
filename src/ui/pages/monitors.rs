@@ -23,11 +23,16 @@ const PRESETS: &[(i32, &str)] = &[
 const GAMMAS: [i32; 5] = [180, 200, 220, 240, 260];
 
 pub fn page(ui: &mut Ui, v: &mut View) {
-    title_row(ui, "Monitors", "Old values are saved before the first change.", |ui| {
-        if button(ui, "Read again", Kind::Normal).clicked() {
-            v.send(FromUi::ReadControls { again: true });
-        }
-    });
+    title_row(
+        ui,
+        "Monitors",
+        "Old values are saved before the first change.",
+        |ui| {
+            if button(ui, "Read again", Kind::Normal).clicked() {
+                v.send(FromUi::ReadControls { again: true });
+            }
+        },
+    );
     if v.snap.monitors.is_empty() {
         hint(ui, "Windows gives no monitors at the moment.");
     }
@@ -38,28 +43,47 @@ pub fn page(ui: &mut Ui, v: &mut View) {
 
 fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
     let t = pal(ui);
-    let set = |feature, value| FromUi::Set { monitor: m.key.clone(), feature, value };
+    let set = |feature, value| FromUi::Set {
+        monitor: m.key.clone(),
+        feature,
+        value,
+    };
     ui.horizontal(|ui| {
         draw_icon_inline(ui, 15.0, t.accent, UiIcon::Monitor);
         card_title(ui, &m.name);
         let main = if m.primary { ", main monitor" } else { "" };
         ui.label(
-            RichText::new(format!("{} x {}, {:.0} Hz{main}", m.width, m.height, m.refresh)).size(12.5).color(t.mute),
+            RichText::new(format!(
+                "{} x {}, {:.0} Hz{main}",
+                m.width, m.height, m.refresh
+            ))
+            .size(12.5)
+            .color(t.mute),
         );
     });
     if m.hdr_supported {
         let mut hdr = m.hdr;
-        if toggle_setting(ui, "HDR", "The screen goes dark for a moment while it changes.", &mut hdr) {
+        if toggle_setting(
+            ui,
+            "HDR",
+            "The screen goes dark for a moment while it changes.",
+            &mut hdr,
+        ) {
             v.send(set(Feature::Hdr, hdr as i32));
         }
     }
     if let (Some(white), true) = (m.white, m.hdr) {
         let mut nits = white;
-        setting(ui, "SDR brightness", "How bright normal programs are while HDR is on.", |ui| {
-            if slider(ui, &mut nits, 80..=480, " nits") {
-                v.send(set(Feature::White, nits));
-            }
-        });
+        setting(
+            ui,
+            "SDR brightness",
+            "How bright normal programs are while HDR is on.",
+            |ui| {
+                if slider(ui, &mut nits, 80..=480, " nits") {
+                    v.send(set(Feature::White, nits));
+                }
+            },
+        );
     }
     match m.link {
         Link::NotAsked | Link::Reading => {
@@ -91,7 +115,12 @@ fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
                 v.send(FromUi::Restore(Some(m.key.clone())));
             }
             let key = format!("accept {}", m.key);
-            if v.confirmed(ui, &key, "Use the current values as original", "Forget the old values") {
+            if v.confirmed(
+                ui,
+                &key,
+                "Use the current values as original",
+                "Forget the old values",
+            ) {
                 v.send(FromUi::Accept(m.key.clone()));
             }
         });
@@ -108,8 +137,14 @@ fn controls(ui: &mut Ui, v: &mut View, m: &Monitor) {
         (Feature::Green, "Green"),
         (Feature::Blue, "Blue"),
     ] {
-        let Some(control) = m.controls.get(&feature).copied() else { continue };
-        let about = if control.locked { "This monitor doesn't allow that right now." } else { "" };
+        let Some(control) = m.controls.get(&feature).copied() else {
+            continue;
+        };
+        let about = if control.locked {
+            "This monitor doesn't allow that right now."
+        } else {
+            ""
+        };
         setting(ui, title, about, |ui| {
             let new = match feature {
                 Feature::Preset => preset(ui, control),
@@ -130,7 +165,11 @@ fn controls(ui: &mut Ui, v: &mut View, m: &Monitor) {
                 {
                     c.value = value;
                 }
-                v.send(FromUi::Set { monitor: m.key.clone(), feature, value });
+                v.send(FromUi::Set {
+                    monitor: m.key.clone(),
+                    feature,
+                    value,
+                });
             }
         });
     }
@@ -142,11 +181,14 @@ fn preset(ui: &mut Ui, control: Control) -> Option<i32> {
         known.map_or(format!("Number {n}"), |(_, name)| name.to_string())
     };
     let mut value = control.value;
-    ComboBox::from_id_salt("preset").width(180.0).selected_text(name(value)).show_ui(ui, |ui| {
-        for (n, name) in PRESETS {
-            ui.selectable_value(&mut value, *n, *name);
-        }
-    });
+    ComboBox::from_id_salt("preset")
+        .width(180.0)
+        .selected_text(name(value))
+        .show_ui(ui, |ui| {
+            for (n, name) in PRESETS {
+                ui.selectable_value(&mut value, *n, *name);
+            }
+        });
     (value != control.value).then_some(value)
 }
 
@@ -155,10 +197,13 @@ fn gamma(ui: &mut Ui, control: Control) -> Option<i32> {
     let show = |g: i32| format!("{}.{:02}", g / 100, g % 100);
     let now = (control.value >> 8 & 0xFF) + 100;
     let mut value = now;
-    ComboBox::from_id_salt("gamma").width(180.0).selected_text(show(now)).show_ui(ui, |ui| {
-        for g in GAMMAS {
-            ui.selectable_value(&mut value, g, show(g));
-        }
-    });
+    ComboBox::from_id_salt("gamma")
+        .width(180.0)
+        .selected_text(show(now))
+        .show_ui(ui, |ui| {
+            for g in GAMMAS {
+                ui.selectable_value(&mut value, g, show(g));
+            }
+        });
     (value != now).then(|| (value - 100) << 8 | control.value & 0xFF)
 }

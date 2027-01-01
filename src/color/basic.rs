@@ -22,7 +22,8 @@ pub fn fit(lut: &Lut3d) -> Matrix {
             for r in 0..STEPS {
                 let c: Rgb = [r, g, b].map(|v| v as f32 / (STEPS - 1) as f32);
                 let out = lut.sample(c);
-                let spread = c.iter().fold(0f32, |a, v| a.max(*v)) - c.iter().fold(1f32, |a, v| a.min(*v));
+                let spread =
+                    c.iter().fold(0f32, |a, v| a.max(*v)) - c.iter().fold(1f32, |a, v| a.min(*v));
                 let weight = 1.0 + 12.0 * (-8.0 * spread as f64).exp();
                 let row = [c[0] as f64, c[1] as f64, c[2] as f64, 1.0];
                 for i in 0..4 {
@@ -92,13 +93,20 @@ mod tests {
     use super::*;
 
     fn close(a: &Matrix, b: &Matrix) -> bool {
-        a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-3)
+        a.iter()
+            .flatten()
+            .zip(b.iter().flatten())
+            .all(|(a, b)| (a - b).abs() < 1e-3)
     }
 
     #[test]
     fn finds_a_matrix_that_exists() {
         assert!(close(&fit(&Lut3d::identity()), &IDENTITY));
-        let want = [[0.7, 0.1, 0.1, 0.05], [0.0, 0.8, 0.1, 0.02], [0.1, 0.2, 0.5, 0.1]];
+        let want = [
+            [0.7, 0.1, 0.1, 0.05],
+            [0.0, 0.8, 0.1, 0.02],
+            [0.1, 0.2, 0.5, 0.1],
+        ];
         let lut = Lut3d::from_fn(17, |c| {
             [0, 1, 2].map(|i: usize| {
                 let w: &[f32; 4] = &want[i];

@@ -2,8 +2,8 @@
 
 use crate::display::{Feature, Monitor};
 use crate::files;
-use crate::ipc::{Anchor, Method, Setup, Stats};
-use crate::presets::Look;
+use crate::ipc::{Anchor, Method, Phase, Setup, Stats};
+use crate::presets::{Library, Look};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -123,7 +123,9 @@ fn path() -> PathBuf {
 
 impl Settings {
     pub fn load() -> Self {
-        files::load::<Settings>(&path()).unwrap_or_default().limited()
+        files::load::<Settings>(&path())
+            .unwrap_or_default()
+            .limited()
     }
 
     pub fn save(&self) -> std::io::Result<()> {
@@ -197,7 +199,10 @@ pub enum FilterState {
 impl FilterState {
     /// Is the filter wanted right now, even if something is in the way for a moment?
     pub fn is_wanted(&self) -> bool {
-        matches!(self, FilterState::Starting | FilterState::On(_) | FilterState::Paused(_))
+        matches!(
+            self,
+            FilterState::Starting | FilterState::On(_) | FilterState::Paused(_)
+        )
     }
 }
 
@@ -227,21 +232,53 @@ pub enum ToUi {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum FromUi {
-    Settings { seq: u64, settings: Box<Settings> },
+    Settings {
+        seq: u64,
+        settings: Box<Settings>,
+    },
     Filter(bool),
     Split(bool),
-    Set { monitor: String, feature: Feature, value: i32 },
+    Set {
+        monitor: String,
+        feature: Feature,
+        value: i32,
+    },
     /// One monitor, or everything and the filter too
     Restore(Option<String>),
     Accept(String),
     TryAgain(String),
-    ReadControls { again: bool },
-    LeftOver { restore: bool },
+    ReadControls {
+        again: bool,
+    },
+    LeftOver {
+        restore: bool,
+    },
     /// While a new hotkey is pressed, the old ones must not do anything
     PauseHotkeys(bool),
     /// Presets were added, changed or deleted
     PresetsChanged,
     Exit,
+}
+
+/// What is going on, in one sentence. Also used by the window.
+pub fn headline(s: &Snapshot, library: &Library) -> String {
+    let hdr = s.monitors.first().is_some_and(|m: &Monitor| m.hdr);
+    let look = s.settings.look_for(hdr);
+    match &s.filter {
+        FilterState::Off if hdr => "HDR is on, filter off".into(),
+        FilterState::Off => "Filter off".into(),
+        FilterState::Starting => "Filter is starting".into(),
+        FilterState::On(stats) if stats.iter().any(|m| m.phase == Phase::Protected) => {
+            "Protected video, filter hidden".into()
+        }
+        FilterState::On(_) => format!(
+            "{} at {}% strength",
+            library.name(&look.filter),
+            look.strength
+        ),
+        FilterState::Paused(program) => format!("Paused for {program}"),
+        FilterState::Stopped(_) => "Filter stopped".into(),
+    }
 }
 
 #[cfg(test)]
@@ -250,7 +287,8 @@ mod tests {
 
     #[test]
     fn old_and_odd_settings_still_load() {
-        let s: Settings = serde_json::from_str(r#"{"dark":false,"look":{"strength":900},"gone":1}"#).unwrap();
+        let s: Settings =
+            serde_json::from_str(r#"{"dark":false,"look":{"strength":900},"gone":1}"#).unwrap();
         let s = s.limited();
         assert!(!s.dark);
         assert_eq!(s.look.strength, 100);

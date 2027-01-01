@@ -27,7 +27,10 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 enum Source {
     Recipe(Box<Recipe>),
-    Pack { path: PathBuf, place: u64 },
+    Pack {
+        path: PathBuf,
+        place: u64,
+    },
     /// A filter of this list with changes
     Based(String),
     /// A table inside the user's own preset file
@@ -77,7 +80,10 @@ impl Library {
                     usable: true,
                     effects: item.effects,
                     tweaks: Tweaks::default(),
-                    source: Source::Pack { path: path.clone(), place },
+                    source: Source::Pack {
+                        path: path.clone(),
+                        place,
+                    },
                 });
             }
         }
@@ -146,13 +152,18 @@ impl Library {
             .filter(|e| e.usable && (favourites.is_empty() || favourites.contains(&e.id)))
             .collect();
         let now = list.iter().position(|e| e.id == id);
-        list.get(now.map_or(0, |i| (i + 1) % list.len().max(1))).copied()
+        list.get(now.map_or(0, |i| (i + 1) % list.len().max(1)))
+            .copied()
     }
 
     /// What a look would be saved as: never a preset on top of a preset.
     pub fn flattened(&self, look: &Look) -> Look {
         match self.find(&look.filter) {
-            Some(Entry { source: Source::Based(base), tweaks, .. }) => Look {
+            Some(Entry {
+                source: Source::Based(base),
+                tweaks,
+                ..
+            }) => Look {
                 filter: base.clone(),
                 strength: look.strength,
                 tweaks: tweaks.plus(look.tweaks),
@@ -200,7 +211,10 @@ mod tests {
         let all: Vec<Recipe> = starters().collect();
         assert_eq!(all.len(), STARTERS.len());
         for recipe in all {
-            let plain = recipe.id.chars().all(|c| c.is_ascii_lowercase() || c == '-');
+            let plain = recipe
+                .id
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c == '-');
             assert!(plain && !recipe.name.is_empty() && !recipe.about.is_empty());
             // Dark bars stay dark, white stays bright, and brighter never turns darker
             assert!(luma(recipe.apply([0.0; 3])) < 0.06, "{}", recipe.id);
@@ -219,19 +233,40 @@ mod tests {
         let look = Look {
             filter: "soft-fade".into(),
             strength: 40,
-            tweaks: Tweaks { warmth: 10, ..Default::default() },
+            tweaks: Tweaks {
+                warmth: 10,
+                ..Default::default()
+            },
         };
         let mut library = Library::load();
         let own = user::Preset::new("Mine", &look).unwrap();
-        let lost = user::Preset::new("Lost", &Look { filter: "gone".into(), ..look.clone() }).unwrap();
+        let lost = user::Preset::new(
+            "Lost",
+            &Look {
+                filter: "gone".into(),
+                ..look.clone()
+            },
+        )
+        .unwrap();
         library.add_own(vec![("mine-1".into(), own), ("mine-2".into(), lost)]);
         assert!(!library.find("mine-2").unwrap().usable);
-        assert!(library.prepare(&Look { filter: "mine-2".into(), ..look.clone() }).is_none());
+        assert!(library
+            .prepare(&Look {
+                filter: "mine-2".into(),
+                ..look.clone()
+            })
+            .is_none());
 
-        let again = Look { filter: "mine-1".into(), ..look };
+        let again = Look {
+            filter: "mine-1".into(),
+            ..look
+        };
         assert_eq!(library.flattened(&again).filter, "soft-fade");
         assert_eq!(library.flattened(&again).tweaks.warmth, 20);
         assert!(library.prepare(&again).is_some());
-        assert_eq!(library.next("gone", &["mine-1".into()]).unwrap().id, "mine-1");
+        assert_eq!(
+            library.next("gone", &["mine-1".into()]).unwrap().id,
+            "mine-1"
+        );
     }
 }

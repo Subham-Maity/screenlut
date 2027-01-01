@@ -1,8 +1,8 @@
 //! What is going on now, and the things people change most.
 
 use super::Page;
-use crate::core::app::headline;
 use crate::display::Feature;
+use crate::state::headline;
 use crate::state::FromUi;
 use crate::ui::parts::*;
 use crate::ui::theme::pal;
@@ -13,7 +13,11 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     let on = v.snap.filter.is_wanted();
     let line = headline(&v.snap, &v.library);
     title_row(ui, "Home", "", |ui| {
-        let (text, kind) = if on { ("Turn the filter off", Kind::Normal) } else { ("Turn the filter on", Kind::Primary) };
+        let (text, kind) = if on {
+            ("Turn the filter off", Kind::Normal)
+        } else {
+            ("Turn the filter on", Kind::Primary)
+        };
         if button(ui, text, kind).clicked() {
             v.turn(!on);
         }
@@ -28,7 +32,10 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     card(ui, |ui| {
         let t = pal(ui);
         ui.label(heavy(line, 23.0).color(t.text));
-        let hint_text = format!("{} turns it on and off anywhere.", v.settings.hotkeys.filter);
+        let hint_text = format!(
+            "{} turns it on and off anywhere.",
+            v.settings.hotkeys.filter
+        );
         hint(ui, hint_text);
         ui.add_space(4.0);
         let mut strength = v.look().strength;
@@ -38,7 +45,12 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             }
         });
         let mut split = v.snap.split;
-        if toggle_setting(ui, "Compare", "Only the right half of the screen gets the filter.", &mut split) {
+        if toggle_setting(
+            ui,
+            "Compare",
+            "Only the right half of the screen gets the filter.",
+            &mut split,
+        ) {
             v.snap.split = split;
             v.send(FromUi::Split(split));
         }
@@ -61,27 +73,39 @@ fn favourites(ui: &mut Ui, v: &mut View) {
     card(ui, |ui| {
         ui.horizontal(|ui| {
             card_title(ui, if stars { "Favourites" } else { "Filters" });
-            ui.with_layout(eframe::egui::Layout::right_to_left(eframe::egui::Align::Center), |ui| {
-                if small(ui, "All filters").clicked() {
-                    v.open(Page::Filters);
-                }
-            });
+            ui.with_layout(
+                eframe::egui::Layout::right_to_left(eframe::egui::Align::Center),
+                |ui| {
+                    if small(ui, "All filters").clicked() {
+                        v.open(Page::Filters);
+                    }
+                },
+            );
         });
         ui.add_space(4.0);
         let (library, chosen) = (v.library.clone(), v.look().filter.clone());
         let mut picked = None;
-        let pictures: Vec<_> =
-            entries.iter().map(|e| v.previews.tile(ui.ctx(), &library, &e.id).cloned()).collect();
+        let pictures: Vec<_> = entries
+            .iter()
+            .map(|e| v.previews.tile(ui.ctx(), &library, &e.id).cloned())
+            .collect();
         {
             let picked = std::cell::RefCell::new(&mut picked);
             let cells = entries.iter().zip(&pictures).map(|(e, picture)| {
                 let (picked, chosen) = (&picked, &chosen);
                 Box::new(move |ui: &mut Ui| {
-                    let (resp, _) = tile(ui, picture.as_ref(), &e.name, &e.about, e.id == *chosen, None);
+                    let (resp, _) = tile(
+                        ui,
+                        picture.as_ref(),
+                        &e.name,
+                        &e.about,
+                        e.id == *chosen,
+                        None,
+                    );
                     if resp.clicked() {
                         **picked.borrow_mut() = Some(e.id.clone());
                     }
-                }) as Box<dyn FnOnce(&mut Ui)>
+                }) as Cell
             });
             grid(ui, 210.0, cells.collect());
         }
@@ -103,9 +127,15 @@ fn monitors(ui: &mut Ui, v: &mut View) {
                 draw_icon_inline(ui, 15.0, t.accent, UiIcon::Monitor);
                 card_title(ui, &m.name);
                 ui.label(
-                    RichText::new(format!("{} x {}, {:.0} Hz, {}", m.width, m.height, m.refresh, if m.hdr { "HDR" } else { "SDR" }))
-                        .size(12.5)
-                        .color(t.mute),
+                    RichText::new(format!(
+                        "{} x {}, {:.0} Hz, {}",
+                        m.width,
+                        m.height,
+                        m.refresh,
+                        if m.hdr { "HDR" } else { "SDR" }
+                    ))
+                    .size(12.5)
+                    .color(t.mute),
                 );
             });
             let mut filtered = !v.settings.skip.contains(&m.key);
@@ -117,8 +147,17 @@ fn monitors(ui: &mut Ui, v: &mut View) {
             }
             if m.hdr_supported {
                 let mut hdr = m.hdr;
-                if toggle_setting(ui, "HDR", "The screen goes dark for a moment while it changes.", &mut hdr) {
-                    v.send(FromUi::Set { monitor: m.key.clone(), feature: Feature::Hdr, value: hdr as i32 });
+                if toggle_setting(
+                    ui,
+                    "HDR",
+                    "The screen goes dark for a moment while it changes.",
+                    &mut hdr,
+                ) {
+                    v.send(FromUi::Set {
+                        monitor: m.key.clone(),
+                        feature: Feature::Hdr,
+                        value: hdr as i32,
+                    });
                 }
             }
         });

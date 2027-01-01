@@ -30,7 +30,11 @@ pub fn pixel(x: f32, y: f32) -> Rgb {
         let wave = 0.5 + 0.5 * (y * 190.0 + (wide * 9.0).sin() * 2.0).sin();
         let water = blend([0.14, 0.26, 0.34], [0.10, 0.16, 0.24], (y - 0.76) * 4.0);
         let shine = (1.0 - (wide - 0.38).abs() * 4.0).max(0.0) * wave * 0.6;
-        c = blend(c, blend(water, [0.98, 0.76, 0.52], shine), inside(0.765 - y, 0.01));
+        c = blend(
+            c,
+            blend(water, [0.98, 0.76, 0.52], shine),
+            inside(0.765 - y, 0.01),
+        );
     }
 
     // A person on the left, lit by the sun from the right
@@ -47,14 +51,17 @@ pub fn pixel(x: f32, y: f32) -> Rgb {
     blend(c, skin, inside(face, 0.06))
 }
 
-/// Rows from the top. The left half is the plain scene, the right half has the filter.
-pub fn compare(width: usize, height: usize, filter: impl Fn(Rgb) -> Rgb) -> Vec<[u8; 3]> {
+/// Rows from the top. Left of `split` (0 to 1) is the plain scene, the rest has the filter.
+pub fn paint(width: usize, height: usize, split: f32, filter: impl Fn(Rgb) -> Rgb) -> Vec<[u8; 3]> {
     let mut out = Vec::with_capacity(width * height);
     for row in 0..height {
         for col in 0..width {
-            let (x, y) = ((col as f32 + 0.5) / width as f32, (row as f32 + 0.5) / height as f32);
+            let (x, y) = (
+                (col as f32 + 0.5) / width as f32,
+                (row as f32 + 0.5) / height as f32,
+            );
             let plain = pixel(x, y);
-            let c = if x < 0.5 { plain } else { filter(plain) };
+            let c = if x < split { plain } else { filter(plain) };
             out.push(c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
         }
     }

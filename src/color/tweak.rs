@@ -70,7 +70,13 @@ impl Tweaks {
 
     /// True when a changed table is needed.
     pub fn changes_colour(&self) -> bool {
-        [self.brightness, self.contrast, self.saturation, self.warmth, self.tint] != [0; 5]
+        [
+            self.brightness,
+            self.contrast,
+            self.saturation,
+            self.warmth,
+            self.tint,
+        ] != [0; 5]
     }
 
     pub fn on(&self, lut: &Lut3d) -> Lut3d {
@@ -119,7 +125,10 @@ mod tests {
 
     #[test]
     fn only_changed_values_are_saved() {
-        let t = Tweaks { warmth: 12, ..Default::default() };
+        let t = Tweaks {
+            warmth: 12,
+            ..Default::default()
+        };
         assert_eq!(serde_json::to_string(&t).unwrap(), "{\"warmth\":12}");
     }
 
@@ -128,14 +137,31 @@ mod tests {
         let t: Tweaks = serde_json::from_str("{\"grain\":9000,\"tint\":-500}").unwrap();
         let t = t.limited();
         assert_eq!((t.grain, t.tint), (100, -100));
-        let e = Effects { vignette: 0.5, ..Default::default() };
-        assert_eq!(e.with(&Tweaks { vignette: -80, ..Default::default() }).vignette, 0.0);
+        let e = Effects {
+            vignette: 0.5,
+            ..Default::default()
+        };
+        assert_eq!(
+            e.with(&Tweaks {
+                vignette: -80,
+                ..Default::default()
+            })
+            .vignette,
+            0.0
+        );
     }
 
     #[test]
     fn everything_stays_in_range() {
         for v in [-100, 100] {
-            let t = Tweaks { brightness: v, contrast: v, saturation: v, warmth: v, tint: v, ..Default::default() };
+            let t = Tweaks {
+                brightness: v,
+                contrast: v,
+                saturation: v,
+                warmth: v,
+                tint: v,
+                ..Default::default()
+            };
             for c in [[0.0; 3], [1.0; 3], [1.0, 0.0, 0.0], [0.3, 0.6, 0.1]] {
                 assert!(t.apply(c).iter().all(|v| (0.0..=1.0).contains(v)));
             }

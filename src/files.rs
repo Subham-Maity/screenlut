@@ -59,9 +59,14 @@ pub fn load<T: DeserializeOwned>(path: &Path) -> Option<T> {
 
 /// Reads a file the user picked, unless it is larger than it can reasonably be.
 pub fn read_limited(path: &Path, most: u64) -> Result<Vec<u8>, String> {
-    let size = fs::metadata(path).map_err(|e| format!("The file can't be read: {e}"))?.len();
+    let size = fs::metadata(path)
+        .map_err(|e| format!("The file can't be read: {e}"))?
+        .len();
     if size > most {
-        return Err(format!("The file is larger than {} MB.", most / 1024 / 1024));
+        return Err(format!(
+            "The file is larger than {} MB.",
+            most / 1024 / 1024
+        ));
     }
     fs::read(path).map_err(|e| format!("The file can't be read: {e}"))
 }

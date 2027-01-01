@@ -17,7 +17,8 @@ pub struct View {
     pub settings: Settings,
     sent: Settings,
     seq: u64,
-    demo: bool,
+    /// Made-up values, so nothing about this PC may be shown
+    pub demo: bool,
     pub library: Library,
     pub previews: Previews,
     pub update: Update,
@@ -88,7 +89,10 @@ impl View {
         if self.settings != self.sent {
             self.seq += 1;
             self.sent = self.settings.clone();
-            self.send(FromUi::Settings { seq: self.seq, settings: Box::new(self.settings.clone()) });
+            self.send(FromUi::Settings {
+                seq: self.seq,
+                settings: Box::new(self.settings.clone()),
+            });
         }
     }
 
@@ -96,7 +100,11 @@ impl View {
         self.flush();
         self.send(FromUi::Filter(on));
         if self.demo || on {
-            self.snap.filter = if on { FilterState::Starting } else { FilterState::Off };
+            self.snap.filter = if on {
+                FilterState::Starting
+            } else {
+                FilterState::Off
+            };
         }
     }
 
@@ -116,10 +124,16 @@ impl View {
 
     /// Picks a filter and turns it on, because that is what everybody expects from a click.
     pub fn pick(&mut self, id: &str) {
-        let Some(entry) = self.library.find(id).filter(|e| e.usable) else { return };
+        let Some(entry) = self.library.find(id).filter(|e| e.usable) else {
+            return;
+        };
         let strength = entry.strength;
         if self.look().filter != id {
-            *self.look_mut() = Look { filter: id.into(), strength, ..Default::default() };
+            *self.look_mut() = Look {
+                filter: id.into(),
+                strength,
+                ..Default::default()
+            };
         }
         if !self.snap.filter.is_wanted() {
             self.turn(true);

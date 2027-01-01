@@ -9,19 +9,14 @@ pub enum UiIcon {
     Monitor,
     Wand,
     Keyboard,
-    Upload,
     Star,
     StarFull,
-    Close,
     Info,
     Sliders,
     Tray,
     Sun,
     Moon,
-    Copy,
-    Download,
     Check,
-    Activity,
 }
 
 pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color32, icon: UiIcon) {
@@ -90,15 +85,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
             }
             painter.line_segment([p(0.32, 0.60), p(0.68, 0.60)], st);
         }
-        UiIcon::Upload => {
-            painter.line_segment([p(0.50, 0.14), p(0.50, 0.66)], st);
-            painter.line_segment([p(0.32, 0.32), p(0.50, 0.14)], st);
-            painter.line_segment([p(0.68, 0.32), p(0.50, 0.14)], st);
-            painter.line_segment([p(0.18, 0.82), p(0.82, 0.82)], st);
-        }
         UiIcon::Star | UiIcon::StarFull => {
             let corner = |i: usize| {
-                let r = if i % 2 == 0 { 0.44 } else { 0.19 };
+                let r = if i.is_multiple_of(2) { 0.44 } else { 0.19 };
                 let a = std::f32::consts::PI * (i as f32 / 5.0 - 0.5);
                 p(0.5 + r * a.cos(), 0.53 + r * a.sin())
             };
@@ -111,10 +100,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
             for i in 0..10 {
                 painter.line_segment([corner(i), corner((i + 1) % 10)], st);
             }
-        }
-        UiIcon::Close => {
-            painter.line_segment([p(0.24, 0.24), p(0.76, 0.76)], st);
-            painter.line_segment([p(0.76, 0.24), p(0.24, 0.76)], st);
         }
         UiIcon::Info => {
             painter.circle_stroke(rect.center(), w * 0.40, st);
@@ -180,39 +165,9 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
                 painter.line_segment([seg[0], seg[1]], st);
             }
         }
-        UiIcon::Copy => {
-            painter.rect_stroke(
-                egui::Rect::from_min_max(p(0.32, 0.16), p(0.84, 0.68)),
-                1.5,
-                st,
-                egui::StrokeKind::Inside,
-            );
-            painter.line_segment([p(0.20, 0.34), p(0.20, 0.82)], st);
-            painter.line_segment([p(0.20, 0.82), p(0.68, 0.82)], st);
-        }
-        UiIcon::Download => {
-            painter.line_segment([p(0.50, 0.14), p(0.50, 0.64)], st);
-            painter.line_segment([p(0.32, 0.48), p(0.50, 0.66)], st);
-            painter.line_segment([p(0.68, 0.48), p(0.50, 0.66)], st);
-            painter.line_segment([p(0.18, 0.82), p(0.82, 0.82)], st);
-        }
         UiIcon::Check => {
             painter.line_segment([p(0.18, 0.54), p(0.42, 0.76)], st);
             painter.line_segment([p(0.42, 0.76), p(0.84, 0.26)], st);
-        }
-        UiIcon::Activity => {
-            let pts = [
-                p(0.10, 0.52),
-                p(0.28, 0.52),
-                p(0.38, 0.18),
-                p(0.54, 0.86),
-                p(0.66, 0.36),
-                p(0.74, 0.52),
-                p(0.90, 0.52),
-            ];
-            for seg in pts.windows(2) {
-                painter.line_segment([seg[0], seg[1]], st);
-            }
         }
     }
 }

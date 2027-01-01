@@ -43,7 +43,12 @@ impl Watchdog {
         self.child.is_some()
     }
 
-    pub fn start(&mut self, job: &Job, setup: Setup, tell: impl Fn(Event) + Clone + Send + 'static) {
+    pub fn start(
+        &mut self,
+        job: &Job,
+        setup: Setup,
+        tell: impl Fn(Event) + Clone + Send + 'static,
+    ) {
         self.end();
         self.number += 1;
         let number = self.number;
@@ -62,13 +67,18 @@ impl Watchdog {
                 self.started = false;
                 self.state = FilterState::Starting;
             }
-            Err(e) => self.state = FilterState::Stopped(Trouble::Other(format!("The filter can't start: {e}"))),
+            Err(e) => {
+                self.state =
+                    FilterState::Stopped(Trouble::Other(format!("The filter can't start: {e}")))
+            }
         }
     }
 
     /// Passes changed settings on. True when the process has to be started again for them.
     pub fn update(&mut self, setup: Setup) -> bool {
-        let Some(child) = &self.child else { return false };
+        let Some(child) = &self.child else {
+            return false;
+        };
         if setup == self.setup {
             return false;
         }
@@ -139,7 +149,9 @@ impl Watchdog {
         if number != self.number {
             return false;
         }
-        let Some(mut child) = self.child.take() else { return false };
+        let Some(mut child) = self.child.take() else {
+            return false;
+        };
         match child.exit_code() {
             Some(EXIT_DRIVER_RESET) => self.fail_or_retry(Trouble::DriverReset),
             _ => self.fail_or_retry(Trouble::Stuck),

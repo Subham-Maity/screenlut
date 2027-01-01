@@ -10,8 +10,8 @@ mod theme;
 mod update;
 mod view;
 
-use crate::core::app::headline;
 use crate::ipc;
+use crate::state::headline;
 use crate::state::{FilterState, ToUi, Trouble};
 use eframe::egui;
 use pages::Page;
@@ -51,8 +51,16 @@ struct Window {
     seen: u64,
 }
 
-const GROUPS: &[(&str, &[(Page, &str, UiIcon)])] = &[
-    ("", &[(Page::Home, "Home", UiIcon::Home), (Page::Filters, "Filters", UiIcon::Film)]),
+type Entry = (Page, &'static str, UiIcon);
+
+const GROUPS: &[(&str, &[Entry])] = &[
+    (
+        "",
+        &[
+            (Page::Home, "Home", UiIcon::Home),
+            (Page::Filters, "Filters", UiIcon::Film),
+        ],
+    ),
     (
         "Settings",
         &[
@@ -90,7 +98,13 @@ impl Window {
             });
             inbox = Some(receive);
         }
-        Self { view, inbox, dark: None, toast: None, seen: 0 }
+        Self {
+            view,
+            inbox,
+            dark: None,
+            toast: None,
+            seen: 0,
+        }
     }
 
     fn sidebar(&mut self, ui: &mut egui::Ui) {
@@ -111,13 +125,20 @@ impl Window {
                 let size = egui::vec2(ui.available_width(), 35.0);
                 let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());
                 if selected || resp.hovered() || resp.has_focus() {
-                    let fill = if selected { t.raised } else { t.hover.gamma_multiply(0.6) };
+                    let fill = if selected {
+                        t.raised
+                    } else {
+                        t.hover.gamma_multiply(0.6)
+                    };
                     ui.painter().rect_filled(rect, 9.0, fill);
                 }
                 let middle = rect.center().y;
                 paint_icon(
                     ui.painter(),
-                    egui::Rect::from_center_size(egui::pos2(rect.left() + 20.0, middle), egui::vec2(16.0, 16.0)),
+                    egui::Rect::from_center_size(
+                        egui::pos2(rect.left() + 20.0, middle),
+                        egui::vec2(16.0, 16.0),
+                    ),
                     if selected { t.accent } else { t.mute },
                     *icon,
                 );
@@ -133,7 +154,9 @@ impl Window {
                     font,
                     if selected { t.text } else { t.soft },
                 );
-                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, *name));
+                resp.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::Role::Tab, true, selected, *name)
+                });
                 if resp.clicked() {
                     self.view.open(*page);
                 }
@@ -175,14 +198,18 @@ impl Window {
     fn notices(&mut self, ui: &mut egui::Ui) {
         let v = &mut self.view;
         if v.snap.left_over {
-            notice(ui, "Your monitor settings were not put back last time. Restore them?", |ui| {
-                if button(ui, "Restore them", Kind::Primary).clicked() {
-                    v.send(crate::state::FromUi::LeftOver { restore: true });
-                }
-                if button(ui, "Keep as they are", Kind::Normal).clicked() {
-                    v.send(crate::state::FromUi::LeftOver { restore: false });
-                }
-            });
+            notice(
+                ui,
+                "Your monitor settings were not put back last time. Restore them?",
+                |ui| {
+                    if button(ui, "Restore them", Kind::Primary).clicked() {
+                        v.send(crate::state::FromUi::LeftOver { restore: true });
+                    }
+                    if button(ui, "Keep as they are", Kind::Normal).clicked() {
+                        v.send(crate::state::FromUi::LeftOver { restore: false });
+                    }
+                },
+            );
         }
         if let FilterState::Stopped(trouble) = v.snap.filter.clone() {
             let (text, basic) = match &trouble {
@@ -210,11 +237,24 @@ impl Window {
         if let FilterState::On(stats) = &v.snap.filter {
             let phase = |p: ipc::Phase| stats.iter().any(|s| s.phase == p);
             if phase(ipc::Phase::Protected) {
-                notice(ui, "This video is protected, so the filter steps aside until it ends.", |_| {});
+                notice(
+                    ui,
+                    "This video is protected, so the filter steps aside until it ends.",
+                    |_| {},
+                );
             }
             for s in stats.iter().filter(|s| s.phase == ipc::Phase::Failed) {
-                let name = v.snap.monitors.iter().find(|m| m.display == s.display).map_or("A monitor", |m| &m.name);
-                notice(ui, &format!("{name} can't be filtered: {}", s.problem), |_| {});
+                let name = v
+                    .snap
+                    .monitors
+                    .iter()
+                    .find(|m| m.display == s.display)
+                    .map_or("A monitor", |m| &m.name);
+                notice(
+                    ui,
+                    &format!("{name} can't be filtered: {}", s.problem),
+                    |_| {},
+                );
             }
         }
         if !v.settings.welcomed {
@@ -230,7 +270,9 @@ impl Window {
                     ui.label(egui::RichText::new(text).color(t.soft));
                 }
                 let panic = v.settings.hotkeys.panic.clone();
-                ui.label(heavy(format!("{panic} puts everything back at any time."), 13.5).color(t.text));
+                ui.label(
+                    heavy(format!("{panic} puts everything back at any time."), 13.5).color(t.text),
+                );
                 ui.add_space(4.0);
                 if button(ui, "Show me the filters", Kind::Primary).clicked() {
                     v.settings.welcomed = true;
@@ -272,7 +314,9 @@ impl Window {
         if let Some(text) = self.view.say.take() {
             self.toast = Some((text, Instant::now()));
         }
-        let Some((text, since)) = &self.toast else { return };
+        let Some((text, since)) = &self.toast else {
+            return;
+        };
         const TIME: Duration = Duration::from_secs(5);
         if since.elapsed() >= TIME {
             self.toast = None;
@@ -325,10 +369,18 @@ impl eframe::App for Window {
             .resizable(false)
             .show_separator_line(false)
             .exact_size(222.0)
-            .frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(14)))
+            .frame(
+                egui::Frame::new()
+                    .fill(t.panel)
+                    .inner_margin(egui::Margin::same(14)),
+            )
             .show(ui, |ui| self.sidebar(ui));
         egui::CentralPanel::default_margins()
-            .frame(egui::Frame::new().fill(t.ink).inner_margin(egui::Margin::symmetric(24, 18)))
+            .frame(
+                egui::Frame::new()
+                    .fill(t.ink)
+                    .inner_margin(egui::Margin::symmetric(24, 18)),
+            )
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt(format!("{:?}", self.view.page))

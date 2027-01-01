@@ -71,7 +71,10 @@ impl Store {
                     let mut all = self.left_over.clone();
                     for (key, values) in &self.journal {
                         for (feature, value) in values {
-                            all.entry(key.clone()).or_default().entry(*feature).or_insert(*value);
+                            all.entry(key.clone())
+                                .or_default()
+                                .entry(*feature)
+                                .or_insert(*value);
                         }
                     }
                     files::save(&path, &all)
@@ -88,11 +91,17 @@ impl Store {
             .entry(key.into())
             .or_default()
             .entry(feature)
-            .or_insert(Original { value: now, changed: false });
+            .or_insert(Original {
+                value: now,
+                changed: false,
+            });
         let first = !original.changed;
         if first {
             // Nothing of ours is active, so what the monitor has now is what the user wants back
-            *original = Original { value: now, changed: true };
+            *original = Original {
+                value: now,
+                changed: true,
+            };
         }
         let values = self.journal.entry(key.into()).or_default();
         let new = !values.contains_key(&feature);
@@ -120,7 +129,12 @@ impl Store {
     }
 
     pub fn restored(&mut self, key: &str, feature: Feature) {
-        if let Some(original) = self.saved.monitors.get_mut(key).and_then(|m| m.get_mut(&feature)) {
+        if let Some(original) = self
+            .saved
+            .monitors
+            .get_mut(key)
+            .and_then(|m| m.get_mut(&feature))
+        {
             original.changed = false;
         }
         for list in [&mut self.journal, &mut self.left_over] {
@@ -202,8 +216,14 @@ mod tests {
         drop(store);
 
         let mut store = Store::in_folder(folder);
-        assert_eq!(store.left_over(), vec![("a".into(), vec![(Feature::Brightness, 30)])]);
-        assert_eq!(store.to_restore("a"), vec![(Feature::Hdr, 0), (Feature::Brightness, 70)]);
+        assert_eq!(
+            store.left_over(),
+            vec![("a".into(), vec![(Feature::Brightness, 30)])]
+        );
+        assert_eq!(
+            store.to_restore("a"),
+            vec![(Feature::Hdr, 0), (Feature::Brightness, 70)]
+        );
         store.restored("a", Feature::Brightness);
         store.restored("a", Feature::Hdr);
         assert!(!store.is_changed("a") && store.left_over().is_empty());

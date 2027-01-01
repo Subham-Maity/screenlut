@@ -93,9 +93,13 @@ impl Manager {
     }
 
     pub fn set(&mut self, key: &str, feature: Feature, value: i32) {
-        let Some(line) = self.lines.get(key) else { return };
+        let Some(line) = self.lines.get(key) else {
+            return;
+        };
         if matches!(feature, Feature::Hdr | Feature::White) {
-            let _ = self.windows.send(WindowsJob::Set(line.target.clone(), feature, value));
+            let _ = self
+                .windows
+                .send(WindowsJob::Set(line.target.clone(), feature, value));
         } else {
             let _ = line.jobs.send(Job::Set(feature, value));
         }
@@ -128,7 +132,9 @@ impl Manager {
             return;
         }
         let inside = values.iter().any(|(f, _)| f.code().is_some());
-        let _ = self.windows.send(WindowsJob::Restore(line.target.clone(), values.clone()));
+        let _ = self
+            .windows
+            .send(WindowsJob::Restore(line.target.clone(), values.clone()));
         if inside {
             let _ = line.jobs.send(Job::Restore(values));
         }
@@ -181,7 +187,11 @@ impl Manager {
                 match (answer, monitor) {
                     (Answer::Problem(text), _) => problem = Some(text),
                     (Answer::Controls(controls), Some(m)) => {
-                        m.link = if controls.is_empty() { Link::None } else { Link::Ready };
+                        m.link = if controls.is_empty() {
+                            Link::None
+                        } else {
+                            Link::Ready
+                        };
                         m.controls = controls;
                     }
                     (Answer::Control(feature, control), Some(m)) => {
@@ -204,7 +214,8 @@ impl Manager {
 
     fn found(&mut self, found: Vec<(Target, Option<hdr::State>, Option<i32>)>) {
         let mut monitors = Vec::new();
-        self.lines.retain(|key, _| found.iter().any(|(t, ..)| t.key == *key));
+        self.lines
+            .retain(|key, _| found.iter().any(|(t, ..)| t.key == *key));
         for (i, (target, state, white)) in found.into_iter().enumerate() {
             let mut monitor = self
                 .monitors
@@ -215,8 +226,13 @@ impl Manager {
             let moved = monitor.display != target.display;
             if moved || !self.lines.contains_key(&target.key) {
                 let avoided = self.store.lock().unwrap().is_avoided(&target.key);
-                monitor.link = if avoided { Link::Avoided } else { Link::NotAsked };
-                self.lines.insert(target.key.clone(), self.line(target.clone()));
+                monitor.link = if avoided {
+                    Link::Avoided
+                } else {
+                    Link::NotAsked
+                };
+                self.lines
+                    .insert(target.key.clone(), self.line(target.clone()));
             } else if let Some(line) = self.lines.get_mut(&target.key) {
                 line.target = target.clone();
             }
@@ -243,7 +259,9 @@ impl Manager {
         let (store, tell) = (Arc::clone(&self.store), Arc::clone(&self.tell));
         let (key, for_thread) = (target.key.clone(), target.clone());
         std::thread::spawn(move || {
-            ddc::run(for_thread, store, inbox, |answer| tell(Report::Monitor(key.clone(), answer)));
+            ddc::run(for_thread, store, inbox, |answer| {
+                tell(Report::Monitor(key.clone(), answer))
+            });
         });
         Line { target, jobs }
     }
@@ -259,7 +277,9 @@ fn windows_thread(jobs: &Receiver<WindowsJob>, store: &Mutex<Store>, tell: &Tell
                 let mut later = Vec::new();
                 while let Ok(next) = jobs.recv_timeout(Duration::from_millis(30)) {
                     match next {
-                        WindowsJob::Set(t, f, v) if t.key == target.key && f == feature => value = v,
+                        WindowsJob::Set(t, f, v) if t.key == target.key && f == feature => {
+                            value = v
+                        }
                         other => {
                             later.push(other);
                             break;
@@ -283,7 +303,10 @@ fn windows_thread(jobs: &Receiver<WindowsJob>, store: &Mutex<Store>, tell: &Tell
         let found = targets::list().into_iter().map(|t| {
             let state = hdr::state(&t);
             let on = state.is_some_and(|s| s.on);
-            let white = on.then(|| hdr::white_nits(&t)).flatten().map(|n| n.round() as i32);
+            let white = on
+                .then(|| hdr::white_nits(&t))
+                .flatten()
+                .map(|n| n.round() as i32);
             (t, state, white)
         });
         tell(Report::Found(found.collect()));
@@ -306,12 +329,21 @@ fn write(target: &Target, feature: Feature, value: i32) -> Result<(), String> {
     }
 }
 
-fn change(target: &Target, feature: Feature, value: i32, store: &Mutex<Store>) -> Result<(), String> {
-    let old = now(target, feature).ok_or("Windows doesn't tell the current value, so nothing was changed.")?;
+fn change(
+    target: &Target,
+    feature: Feature,
+    value: i32,
+    store: &Mutex<Store>,
+) -> Result<(), String> {
+    let old = now(target, feature)
+        .ok_or("Windows doesn't tell the current value, so nothing was changed.")?;
     if old == value {
         return Ok(());
     }
-    store.lock().unwrap().before_change(&target.key, feature, old)?;
+    store
+        .lock()
+        .unwrap()
+        .before_change(&target.key, feature, old)?;
     write(target, feature, value)
 }
 

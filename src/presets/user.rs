@@ -156,10 +156,16 @@ pub fn export(id: &str, to: &Path) -> Result<(), String> {
 /// Takes a shared preset or a `.cube` table.
 pub fn import(path: &Path) -> Result<String, String> {
     let data = files::read_limited(path, cube::MAX_BYTES)?;
-    let ending = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let ending = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default();
     let preset = if ending.eq_ignore_ascii_case("cube") {
         let lut = cube::parse(&String::from_utf8_lossy(&data))?;
-        let name = path.file_stem().and_then(|n| n.to_str()).unwrap_or("Imported");
+        let name = path
+            .file_stem()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Imported");
         Preset::from_table(name, &lut)?
     } else {
         Preset::parse(&data)?
@@ -169,20 +175,24 @@ pub fn import(path: &Path) -> Result<String, String> {
 
 fn to_hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
-        let _ = write!(out, "{b:02x}");
-        out
-    })
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
 }
 
 fn from_hex(text: &str) -> Option<Vec<u8>> {
     let digit = |b: u8| (b as char).to_digit(16);
     let text = text.as_bytes();
-    if !text.len().is_multiple_of(2) {
+    let (pairs, rest) = text.as_chunks::<2>();
+    if !rest.is_empty() {
         return None;
     }
-    text.chunks_exact(2)
-        .map(|pair| Some((digit(pair[0])? * 16 + digit(pair[1])?) as u8))
+    pairs
+        .iter()
+        .map(|[a, b]| Some((digit(*a)? * 16 + digit(*b)?) as u8))
         .collect()
 }
 
@@ -195,7 +205,10 @@ mod tests {
         let look = Look {
             filter: "some-filter".into(),
             strength: 80,
-            tweaks: Tweaks { grain: 5, ..Default::default() },
+            tweaks: Tweaks {
+                grain: 5,
+                ..Default::default()
+            },
         };
         let text = serde_json::to_string(&Preset::new(" Mine\n ", &look).unwrap()).unwrap();
         assert_eq!(

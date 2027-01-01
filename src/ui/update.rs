@@ -30,7 +30,9 @@ impl Update {
     }
 
     pub fn poll(&mut self) {
-        let Update::Checking(receive) = self else { return };
+        let Update::Checking(receive) = self else {
+            return;
+        };
         if let Ok(answer) = receive.try_recv() {
             *self = match answer {
                 Some(tag) if is_newer(&tag, env!("CARGO_PKG_VERSION")) => Update::Available(tag),
@@ -50,13 +52,23 @@ pub fn open(what: &str) {
     use windows::Win32::UI::Shell::ShellExecuteW;
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
     unsafe {
-        ShellExecuteW(None, w!("open"), &windows::core::HSTRING::from(what), None, None, SW_SHOWNORMAL);
+        ShellExecuteW(
+            None,
+            w!("open"),
+            &windows::core::HSTRING::from(what),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        );
     }
 }
 
 fn is_newer(tag: &str, now: &str) -> bool {
     let numbers = |v: &str| -> Vec<u32> {
-        v.trim_start_matches('v').split(['.', '-']).map_while(|n| n.parse().ok()).collect()
+        v.trim_start_matches('v')
+            .split(['.', '-'])
+            .map_while(|n| n.parse().ok())
+            .collect()
     };
     numbers(tag) > numbers(now)
 }
@@ -113,7 +125,12 @@ fn read(path: PCWSTR) -> Result<Vec<u8>> {
         let mut part = [0u8; 8192];
         while out.len() < MOST {
             let mut count = 0;
-            WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut count)?;
+            WinHttpReadData(
+                request.0,
+                part.as_mut_ptr().cast(),
+                part.len() as u32,
+                &mut count,
+            )?;
             if count == 0 {
                 break;
             }

@@ -39,7 +39,10 @@ pub fn parse(text: &str) -> Result<Lut3d, String> {
             "DOMAIN_MAX" => high = three(words).ok_or_else(|| bad(number))?,
             "LUT_3D_INPUT_RANGE" => {
                 let mut next = || words.next().and_then(number_in);
-                let (a, b) = (next().ok_or_else(|| bad(number))?, next().ok_or_else(|| bad(number))?);
+                let (a, b) = (
+                    next().ok_or_else(|| bad(number))?,
+                    next().ok_or_else(|| bad(number))?,
+                );
                 (low, high) = ([a; 3], [b; 3]);
             }
             _ if first.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c)) => {
