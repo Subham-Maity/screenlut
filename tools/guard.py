@@ -4,7 +4,8 @@
   guard.py staged            what is about to be committed (pre-commit hook)
   guard.py all               every tracked file (CI)
   guard.py message FILE      a commit message (commit-msg hook)
-  guard.py release PATH...   a finished exe, pack, installer or folder
+  guard.py release [--sealed FILE] PATH...
+                             a finished exe, pack, installer or folder. FILE is the encrypted pack
   guard.py hidden PACK PATH...   nothing of the plain pack can be read in the finished files
 
 The maintainer can add a list of private names, one per line:
@@ -217,6 +218,11 @@ def filter_tables(data):
 
 
 def check_release(paths):
+    sealed = b""
+    if paths[0] == "--sealed":
+        with open(paths[1], "rb") as file:
+            sealed = file.read()
+        paths = paths[2:]
     names = private_names()
     if names is None:
         sys.exit("guard: a release needs the list of private names. Nothing was checked.")
@@ -238,7 +244,9 @@ def check_release(paths):
         if has_private_name(os.path.basename(path), names, whole_words=False):
             hits.add("the file name holds a private name")
         for part, inner in unpacked(os.path.basename(path), data):
-            quiet = [(t, names) for t in release_texts(without_noise(inner))]
+            # Encrypted bytes hold every short word by chance. Their plain file is checked instead.
+            bare = inner.replace(sealed, bytes(len(sealed))) if sealed else inner
+            quiet = [(t, names) for t in release_texts(without_noise(bare))]
             for text, wanted in quiet + [(t, long_names) for t in release_texts(inner)]:
                 if any(has_private_name(line, wanted, whole_words=False) for line in text.split("\n")):
                     hits.add(f"{part} holds a private name")

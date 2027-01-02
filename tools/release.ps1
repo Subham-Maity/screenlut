@@ -52,8 +52,13 @@ if ($Trial) {
 } else {
     $files = @("$dist\ScreenLUT-windows-x64.exe", "$dist\ScreenLUT-windows-x64.msi", $inside)
     # The pack is locked inside the program, so its texts are checked in the plain file
-    if ($Pack) { $files += $env:SCREENLUT_PACK }
-    python tools\guard.py release @files
+    $sealed = @()
+    if ($Pack) {
+        $files += $env:SCREENLUT_PACK
+        $newest = Get-ChildItem target\release\build -Recurse -Filter filters.pack | Sort-Object LastWriteTime | Select-Object -Last 1
+        $sealed = @("--sealed", $newest.FullName)
+    }
+    python tools\guard.py release @sealed @files
     Assert-Done "The check for private names"
     if ($Pack) {
         python tools\guard.py hidden $env:SCREENLUT_PACK "$dist\ScreenLUT-windows-x64.exe" $inside
