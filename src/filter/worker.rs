@@ -9,7 +9,7 @@ use super::overlay::Overlay;
 use super::protected::{Advice, Judge, Sight};
 use super::renderer::{is_hdr, Renderer, Scene};
 use super::shared::{Shared, Worker};
-use super::timing::{now, refresh_ms, GpuClock, Meter, Patience};
+use super::timing::{now, GpuClock, Meter, Patience};
 use super::window;
 use crate::ipc::{Anchor, FromFilter, Method, Phase, Quality};
 use crate::presets::{Library, Ready};
@@ -149,7 +149,6 @@ struct Session<'a> {
     patience: Patience,
     black: BlackWatch,
     judge: Judge,
-    refresh_ms: f32,
     version: u64,
     /// The processor does the graphics too
     shared_memory: bool,
@@ -211,7 +210,6 @@ fn session(
         patience: Patience::default(),
         black,
         judge: Judge::default(),
-        refresh_ms: refresh_ms(name),
         version: 0,
         shared_memory,
         tired: false,
@@ -482,7 +480,7 @@ impl Session<'_> {
             return;
         };
         let light = self.renderer.light;
-        if self.patience.is_over(&second, self.refresh_ms, light) {
+        if self.patience.is_over(&second, light) {
             self.patience.start_again();
             if light {
                 let _ = self.tell.send(FromFilter::Slow);

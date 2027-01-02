@@ -5,10 +5,9 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use windows::core::{Result, HSTRING};
+use windows::core::Result;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_FRAME_STATISTICS};
-use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 pub fn frequency() -> i64 {
@@ -223,6 +222,9 @@ fn middle(values: &mut [f32]) -> f32 {
     values[values.len() / 2]
 }
 
+/// More pictures a second than any film has
+const ENOUGH: u32 = 50;
+
 /// Decides when a PC is too slow: two bad seconds in a row, and only while something moves.
 #[derive(Default)]
 pub struct Patience {
@@ -231,12 +233,17 @@ pub struct Patience {
 
 impl Patience {
     /// The light quality leaves out pictures on purpose, so there only the time counts.
-    pub fn is_over(&mut self, second: &Second, refresh_ms: f32, light: bool) -> bool {
+    pub fn is_over(&mut self, second: &Second, light: bool) -> bool {
         let moving = second.pictures + second.missed >= 20;
         let share = second.missed as f32 / (second.pictures + second.missed).max(1) as f32;
         let slow = match light {
             true => second.gpu_ms > 25.0,
-            false => share > 0.25 || second.gpu_ms > refresh_ms * 0.8,
+            // Another quality looks different, so only what can be seen counts. On a fast monitor
+            // many pictures may be left out before anybody notices.
+            false => {
+                let busy = second.gpu_ms * second.pictures as f32 > 800.0;
+                busy || (share > 0.25 && second.pictures < ENOUGH)
+            }
         };
         if moving && slow {
             self.bad += 1;
@@ -248,21 +255,6 @@ impl Patience {
 
     pub fn start_again(&mut self) {
         self.bad = 0;
-    }
-}
-
-/// How long the display shows one picture.
-pub fn refresh_ms(display: &str) -> f32 {
-    let mut mode = DEVMODEW {
-        dmSize: size_of::<DEVMODEW>() as u16,
-        ..Default::default()
-    };
-    let known =
-        unsafe { EnumDisplaySettingsW(&HSTRING::from(display), ENUM_CURRENT_SETTINGS, &mut mode) };
-    if known.as_bool() && mode.dmDisplayFrequency > 1 {
-        1000.0 / mode.dmDisplayFrequency as f32
-    } else {
-        1000.0 / 60.0
     }
 }
 
@@ -283,27 +275,37 @@ mod tests {
     #[test]
     fn one_bad_second_is_forgiven() {
         let mut p = Patience::default();
-        assert!(!p.is_over(&second(30, 30, 1.0), 16.7, false));
-        assert!(!p.is_over(&second(60, 0, 1.0), 16.7, false));
-        assert!(!p.is_over(&second(60, 0, 15.0), 16.7, false));
-        assert!(p.is_over(&second(60, 0, 15.0), 16.7, false));
+        assert!(!p.is_over(&second(30, 30, 1.0), false));
+        assert!(!p.is_over(&second(60, 0, 1.0), false));
+        assert!(!p.is_over(&second(60, 0, 15.0), false));
+        assert!(p.is_over(&second(60, 0, 15.0), false));
+    }
+
+    #[test]
+    fn a_fast_monitor_is_no_reason_for_another_look() {
+        let mut p = Patience::default();
+        for _ in 0..5 {
+            // 180 Hz while something big moves, and then a film
+            assert!(!p.is_over(&second(90, 90, 5.0), false));
+            assert!(!p.is_over(&second(24, 0, 8.0), false));
+        }
     }
 
     #[test]
     fn the_light_quality_may_leave_pictures_out() {
         let mut p = Patience::default();
         for _ in 0..5 {
-            assert!(!p.is_over(&second(30, 30, 8.0), 16.7, true));
+            assert!(!p.is_over(&second(30, 30, 8.0), true));
         }
-        assert!(!p.is_over(&second(30, 30, 30.0), 16.7, true));
-        assert!(p.is_over(&second(30, 30, 30.0), 16.7, true));
+        assert!(!p.is_over(&second(30, 30, 30.0), true));
+        assert!(p.is_over(&second(30, 30, 30.0), true));
     }
 
     #[test]
     fn a_still_screen_is_never_slow() {
         let mut p = Patience::default();
         for _ in 0..5 {
-            assert!(!p.is_over(&second(2, 3, 50.0), 16.7, false));
+            assert!(!p.is_over(&second(2, 3, 50.0), false));
         }
     }
 
