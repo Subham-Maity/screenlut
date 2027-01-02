@@ -3,16 +3,19 @@
 
 mod basic;
 mod black;
+mod blind;
 mod capture;
 pub mod gpu;
 mod overlay;
 mod protected;
 pub mod renderer;
+mod shared;
 mod timing;
 pub mod window;
 mod worker;
 
 use crate::ipc::{self, FromFilter, Quality, ToFilter};
+use shared::{Shared, Worker};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Arc;
@@ -20,7 +23,6 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
 };
-use worker::{Shared, Worker};
 
 /// How `core` tells a planned end from trouble.
 pub const EXIT_DRIVER_RESET: i32 = 3;
@@ -64,12 +66,12 @@ fn full(shared: Shared, inbox: &Receiver<ToFilter>, tell: &mut dyn FnMut(FromFil
     for output in outputs {
         let me = Arc::new(Worker::new(&output.name));
         workers.push(Arc::clone(&me));
-        let (shared, send) = (Arc::clone(&shared), send.clone());
+        let (name, shared, send) = (output.name, Arc::clone(&shared), send.clone());
         std::thread::spawn(move || {
             unsafe {
                 let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
             }
-            worker::run(output, shared, me, send);
+            worker::run(name, shared, me, send);
         });
     }
 
