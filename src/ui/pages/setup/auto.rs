@@ -7,25 +7,23 @@ use crate::ui::view::View;
 use eframe::egui::{ComboBox, Ui};
 
 pub fn tab(ui: &mut Ui, v: &mut View) {
-    note(
-        ui,
-        "Only useful if you use HDR. Normal films are SDR, and a look that fits them can be too dark or too strong in HDR. With auto mode, ScreenLUT uses the left box for SDR and the right one for HDR, and changes by itself.",
-    );
     card(ui, |ui| switch(ui, v));
-    modes(ui, v);
+    if v.settings.auto.on {
+        modes(ui, v);
+    }
     if !v.settings.own.is_empty() {
-        hint(ui, "Monitors with their own look keep it in SDR and HDR.");
+        hint(ui, "Screens with their own filter keep it in SDR and HDR.");
     }
 }
 
 pub fn switch(ui: &mut Ui, v: &mut View) {
     let about = if v.settings.auto.on {
-        "On: the two boxes below decide. ScreenLUT never turns HDR on or off here."
+        "On: ScreenLUT uses the SDR box or the HDR box, and changes by itself. It never turns HDR on or off here."
     } else {
-        "Off: the look of the Filter tab is used for everything."
+        "Off: the same filter is used in SDR and HDR. That is fine for most people."
     };
     let on = &mut v.settings.auto.on;
-    if toggle_setting(ui, "Auto mode", about, on) && *on {
+    if toggle_setting(ui, "Another look for HDR", about, on) && *on {
         // A good start: what the user sees right now, in both boxes that are still untouched
         let look = v.settings.look.clone();
         for mode in [&mut v.settings.auto.sdr, &mut v.settings.auto.hdr] {

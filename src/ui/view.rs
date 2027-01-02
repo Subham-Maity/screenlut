@@ -1,23 +1,25 @@
 //! What the window remembers, and its line to `core`.
 
-use super::pages::setup::{Part, Tab};
+use super::pages::setup::{Part, Show, Tab};
 use super::pages::Page;
 use super::parts::{button, Kind};
 use super::previews::Previews;
 use super::update::Update;
-use crate::display::Link;
-use crate::ipc;
+use crate::display::{Link, Monitor};
+use crate::ipc::{self, Phase, Quality};
 use crate::presets::{user::clean_name, Library, Look};
-use crate::profile::Profile;
+use crate::profile::{Profile, MONITOR_DEFAULT};
 use crate::state::{Action, FilterState, FromUi, Settings, Snapshot};
 use eframe::egui;
 
 pub struct View {
     pub page: Page,
     pub tab: Tab,
-    /// The open part of the filter tab
+    /// The open part of the fine-tuning
     pub part: Part,
-    /// The monitor whose own look is being changed, instead of the shared one
+    /// Which filters the gallery shows
+    pub show: Show,
+    /// The screen that is being changed. `None` means all of them.
     pub target: Option<String>,
     /// Where the preview changes from before to after, 0 to 1
     pub divider: f32,
@@ -41,9 +43,9 @@ pub struct View {
     confirm: Option<String>,
     /// The name field for saving or renaming, and for which preset
     pub naming: Option<(Option<String>, String)>,
-    /// The hotkey that is being pressed right now
     /// The same for a profile
     pub naming_profile: Option<(Option<String>, String)>,
+    /// The hotkey that is being pressed right now
     pub recording: Option<Action>,
     pub new_program: String,
 }
@@ -54,6 +56,7 @@ impl View {
             page,
             tab,
             part: Part::default(),
+            show: Show::default(),
             target: None,
             divider: 0.5,
             side_preview: true,
@@ -111,6 +114,14 @@ impl View {
             self.sent = snapshot.settings.clone();
         }
         self.snap = snapshot;
+        let gone = |key: &String| !self.snap.monitors.iter().any(|m| m.key == *key);
+        if self.target.as_ref().is_some_and(gone) {
+            self.target = None;
+        }
+        // One screen that kept a look of its own from before
+        if let [only] = &self.snap.monitors[..] {
+            self.target = (self.settings.own.contains_key(&only.key)).then(|| only.key.clone());
+        }
     }
 
     pub fn flush(&mut self) {
@@ -136,23 +147,73 @@ impl View {
         }
     }
 
-    /// HDR on the main monitor decides which look is shown and changed.
+    /// The basic quality changes all screens together, whatever is chosen.
+    pub fn is_basic(&self) -> bool {
+        self.settings.quality_now() == Quality::Basic
+    }
+
+    pub fn has_many(&self) -> bool {
+        self.snap.monitors.len() > 1
+    }
+
+    pub fn screen(&self) -> Option<&Monitor> {
+        let key = self.target.as_ref()?;
+        self.snap.monitors.iter().find(|m| m.key == *key)
+    }
+
+    /// The screen whose look is changed, if it can have one of its own.
+    fn own_target(&self) -> Option<&String> {
+        self.target.as_ref().filter(|_| !self.is_basic())
+    }
+
+    /// HDR on the chosen screen, or the main one, decides which look is shown and changed.
     pub fn hdr(&self) -> bool {
-        self.snap.monitors.first().is_some_and(|m| m.hdr)
+        let screen = self.screen().or(self.snap.monitors.first());
+        screen.is_some_and(|m| m.hdr)
     }
 
     pub fn look(&self) -> &Look {
-        let own = (self.target.as_ref()).and_then(|key| self.settings.own.get(key));
+        let own = (self.own_target()).and_then(|key| self.settings.own.get(key));
         own.unwrap_or_else(|| self.settings.look_for(self.hdr()))
     }
 
+    /// A change for one screen gives it a look of its own.
     pub fn look_mut(&mut self) -> &mut Look {
-        let hdr = self.hdr();
-        match &self.target {
-            Some(key) if self.settings.own.contains_key(key) => {
-                self.settings.own.get_mut(key).expect("just looked")
+        let (hdr, now) = (self.hdr(), self.look().clone());
+        match self.own_target().cloned() {
+            Some(key) => self.settings.own.entry(key).or_insert(now),
+            None => self.settings.look_for_mut(hdr),
+        }
+    }
+
+    /// Is the filter away on the chosen screen, or on all of them?
+    pub fn is_bare(&self) -> bool {
+        let skipped = |key: &String| self.settings.skip.contains(key);
+        !self.snap.filter.is_wanted() || self.own_target().is_some_and(skipped)
+    }
+
+    /// What one screen shows right now, in a few words.
+    pub fn state_of(&self, m: &Monitor) -> String {
+        let skipped = self.settings.skip.contains(&m.key);
+        if !self.snap.filter.is_wanted() || (skipped && !self.is_basic()) {
+            return "No filter".into();
+        }
+        if let FilterState::On(stats) = &self.snap.filter {
+            let phase = stats.iter().find(|s| s.display == m.display);
+            match phase.map(|s| s.phase) {
+                Some(Phase::Protected) => return "Protected video, filter hidden".into(),
+                Some(Phase::Failed) => return "Can't be filtered".into(),
+                _ => {}
             }
-            _ => self.settings.look_for_mut(hdr),
+        }
+        let look = match self.is_basic() {
+            true => self.settings.look_for(false),
+            false => self.settings.look_on(Some(m)),
+        };
+        let name = self.library.name(&look.filter);
+        match self.settings.profile_on(&m.key) {
+            Some(profile) => format!("{}: {name}", profile.name),
+            None => format!("{name}, {}%", look.strength),
         }
     }
 
@@ -161,32 +222,86 @@ impl View {
         let Some(entry) = self.library.find(id).filter(|e| e.usable) else {
             return;
         };
-        let strength = entry.strength;
-        if self.look().filter != id {
-            *self.look_mut() = Look {
-                filter: id.into(),
-                strength,
-                ..Default::default()
-            };
+        let new = Look {
+            filter: id.into(),
+            strength: entry.strength,
+            ..Default::default()
+        };
+        let same = self.look().filter == id;
+        let look = if same { self.look().clone() } else { new };
+        let on = self.snap.filter.is_wanted();
+        if let Some(key) = self.own_target().cloned() {
+            if !on {
+                // Only this screen was asked for
+                let all = self.snap.monitors.iter().map(|m| m.key.clone());
+                self.settings.skip = all.collect();
+            }
+            self.settings.skip.retain(|k| *k != key);
+            self.settings.own.insert(key, look);
+        } else {
+            self.same_everywhere();
+            *self.look_mut() = look;
         }
-        if !self.snap.filter.is_wanted() {
+        if !on {
             self.turn(true);
         }
     }
 
+    /// Every screen gets the shared look.
+    pub fn same_everywhere(&mut self) {
+        self.settings.own.clear();
+        self.settings.skip.clear();
+        self.settings.profile_on.clear();
+    }
+
+    /// The normal picture, on the chosen screen or on all of them.
+    pub fn bare(&mut self) {
+        let Some(key) = self.own_target().cloned() else {
+            return self.turn(false);
+        };
+        let settings = &mut self.settings;
+        settings.own.remove(&key);
+        settings.profile_on.remove(&key);
+        if !settings.skip.contains(&key) {
+            settings.skip.push(key);
+        }
+        if (self.snap.monitors.iter()).all(|m| self.settings.skip.contains(&m.key)) {
+            self.settings.skip.clear();
+            self.turn(false);
+        }
+    }
+
+    /// No filter, and every screen as its owner set it.
+    pub fn is_plain(&self) -> bool {
+        let on = self.snap.filter.is_wanted();
+        self.settings.is_plain(&self.snap.monitors, on)
+    }
+
     /// `core` does the work, because it talks to the monitors.
-    pub fn use_profile(&mut self, id: &str) {
+    pub fn use_profile(&mut self, id: &str, on: Option<String>) {
         self.flush();
-        self.target = None;
+        if on.is_none() {
+            self.target = None;
+        }
         self.naming_profile = None;
         self.confirm = None;
         if self.demo {
             let profile = self.settings.profiles.iter().find(|p| p.id == id).cloned();
-            if let Some(profile) = profile {
-                profile.load(&mut self.settings, &self.snap.monitors);
+            match (profile, &on) {
+                (Some(profile), Some(key)) => profile.put_on(&mut self.settings, key),
+                (Some(profile), None) => profile.load(&mut self.settings, &self.snap.monitors),
+                _ => {}
             }
         }
-        self.send(FromUi::Profile(id.into()));
+        self.send(FromUi::Profile { id: id.into(), on });
+    }
+
+    pub fn reset(&mut self) {
+        self.use_profile(MONITOR_DEFAULT, None);
+        if self.demo {
+            self.settings.make_plain();
+            self.snap.filter = FilterState::Off;
+        }
     }
 
     pub fn save_profile(&mut self, id: &str) {
@@ -221,7 +336,7 @@ impl View {
             .map(|m| m.name.as_str())
             .collect();
         if silent.is_empty() {
-            "Saved: filter, monitors and auto mode.".into()
+            "Saved: the filter, the screen settings and HDR.".into()
         } else {
             format!(
                 "Saved, but without the settings inside {}. It hasn't answered yet.",
@@ -273,5 +388,67 @@ impl View {
             self.confirm = None;
         }
         yes
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::demo;
+
+    fn two_screens() -> View {
+        let mut v = View::new((Page::Setup, Tab::default()), true);
+        v.take(demo::snapshot());
+        v
+    }
+
+    #[test]
+    fn a_change_for_one_screen_leaves_the_other_alone() {
+        let mut v = two_screens();
+        let shared = v.settings.look.clone();
+        v.target = Some("two".into());
+        v.pick("warm-evening");
+        v.look_mut().strength = 12;
+        assert_eq!(v.settings.look, shared);
+        assert_eq!(v.settings.own["two"].strength, 12);
+        assert!(!v.settings.own.contains_key("one"));
+        v.bare();
+        assert!(v.is_bare() && v.snap.filter.is_wanted());
+        assert_eq!(v.settings.skip, ["two"]);
+        // All screens really means all of them
+        v.target = None;
+        v.pick("cool-night");
+        assert!(v.settings.own.is_empty() && v.settings.skip.is_empty());
+    }
+
+    #[test]
+    fn a_filter_for_one_screen_does_not_turn_the_other_one_on() {
+        let mut v = two_screens();
+        v.reset();
+        assert!(v.is_plain() && v.is_bare());
+        v.target = Some("two".into());
+        v.pick("warm-evening");
+        assert_eq!(v.settings.skip, ["one"]);
+        assert!(!v.is_plain() && !v.is_bare());
+    }
+
+    #[test]
+    fn the_basic_quality_has_one_look_for_all() {
+        let mut v = two_screens();
+        v.settings.quality = Quality::Basic;
+        v.target = Some("two".into());
+        v.pick("warm-evening");
+        assert!(v.settings.own.is_empty());
+        assert_eq!(v.settings.look.filter, "warm-evening");
+    }
+
+    #[test]
+    fn a_screen_that_is_gone_is_not_changed() {
+        let mut v = two_screens();
+        v.target = Some("two".into());
+        let mut snapshot = demo::snapshot();
+        snapshot.monitors.truncate(1);
+        v.take(snapshot);
+        assert!(v.target.is_none());
     }
 }

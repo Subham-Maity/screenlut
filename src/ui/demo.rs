@@ -49,12 +49,16 @@ fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
 pub fn part() -> Part {
     match std::env::var("SCREENLUT_DEMO_PART").as_deref() {
         Ok("wheels") => Part::Wheels,
-        Ok("light") => Part::Light,
         Ok("single") => Part::Single,
         Ok("detail") => Part::Detail,
-        Ok("where") => Part::Where,
-        _ => Part::Pick,
+        Ok("colour") => Part::Colour,
+        _ => Part::Light,
     }
+}
+
+/// A switch for one of the pictures.
+pub fn has(name: &str) -> bool {
+    std::env::var_os(format!("SCREENLUT_DEMO_{name}")).is_some()
 }
 
 /// The version of Windows, its build, and the graphics cards.
@@ -72,16 +76,16 @@ pub fn snapshot() -> Snapshot {
         frames,
         ..Default::default()
     };
-    let light = std::env::var_os("SCREENLUT_DEMO_LIGHT").is_some();
+    let light = has("LIGHT");
     let mut settings = Settings {
-        welcomed: std::env::var_os("SCREENLUT_DEMO_WELCOME").is_none(),
+        welcomed: !has("WELCOME"),
         dark: !light,
         favourites: ["teal-and-amber", "warm-evening", "black-and-white"]
             .map(String::from)
             .into(),
         ..Default::default()
     };
-    settings.auto.on = std::env::var_os("SCREENLUT_DEMO_AUTO").is_some();
+    settings.auto.on = has("AUTO");
     settings.auto.sdr.look.filter = "warm-evening".into();
     settings.auto.sdr.brightness = Some(60);
     settings.auto.hdr.look.strength = 50;
@@ -120,9 +124,19 @@ pub fn snapshot() -> Snapshot {
     (wheels.middle.x, wheels.middle.y) = (-14, 12);
     (wheels.highlights.x, wheels.highlights.y) = (-30, 26);
     wheels.highlights.light = 6;
+    let mut filter = FilterState::On(vec![stats("one", 24.0, 51_840), stats("two", 0.0, 312)]);
+    if has("ONE") {
+        settings
+            .own
+            .insert("two".into(), pick("subham-fav-7", "cool-night"));
+    }
+    if has("PLAIN") {
+        filter = FilterState::Off;
+        settings.make_plain();
+    }
     Snapshot {
         settings,
-        filter: FilterState::On(vec![stats("one", 24.0, 51_840), stats("two", 0.0, 312)]),
+        filter,
         monitors,
         ..Default::default()
     }

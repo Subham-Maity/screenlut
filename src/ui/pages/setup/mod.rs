@@ -1,58 +1,82 @@
-//! The main page: one profile with its three tabs, and a fourth that shows all three at once.
+//! The main page, in the order people work: which screen, then the filter, the fine-tuning, the
+//! settings inside the screen, and HDR. At the top is the profile that holds all of it.
 
 mod auto;
 mod bar;
-mod filter;
+mod gallery;
 mod monitors;
 mod overview;
 mod preview;
+mod screens;
+mod tune;
 
 use super::Page;
 use crate::ui::parts::*;
 use crate::ui::view::View;
 use eframe::egui::{RichText, Ui};
 
-pub use filter::Part;
+pub use gallery::Show;
 pub use preview::panel as preview_panel;
+pub use tune::Part;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     Filter,
-    Monitors,
-    Auto,
+    Tune,
+    Screen,
+    Hdr,
     All,
 }
 
-const TABS: [(Tab, UiIcon, &str, &str); 4] = [
+impl Tab {
+    /// Both change the colours, so the preview is next to them.
+    pub fn has_preview(self) -> bool {
+        matches!(self, Tab::Filter | Tab::Tune)
+    }
+}
+
+const TABS: [(Tab, UiIcon, &str, &str); 5] = [
     (
         Tab::Filter,
         UiIcon::Film,
-        "Filter",
-        "Colours of the picture",
+        "1. Filter",
+        "Pick a look. It covers the whole screen, in every player and browser.",
     ),
     (
-        Tab::Monitors,
-        UiIcon::Monitor,
-        "Monitors",
-        "Settings inside the screen",
+        Tab::Tune,
+        UiIcon::Sliders,
+        "2. Fine-tune",
+        "Your own touch on top of the filter. You can leave this out.",
     ),
-    (Tab::Auto, UiIcon::Wand, "Auto mode", "Another look for HDR"),
+    (
+        Tab::Screen,
+        UiIcon::Monitor,
+        "3. Screen",
+        "Brightness, contrast and more inside the screen itself, as with its own buttons.",
+    ),
+    (
+        Tab::Hdr,
+        UiIcon::Wand,
+        "4. HDR",
+        "Only if you use HDR: another look while HDR is on.",
+    ),
     (
         Tab::All,
         UiIcon::Columns,
         "All in one",
-        "The three side by side",
+        "The most used settings of all four steps next to each other.",
     ),
 ];
 
 /// Stays at the top while the rest scrolls.
 pub fn header(ui: &mut Ui, v: &mut View) {
     bar::show(ui, v);
+    screens::show(ui, v);
     let now = v.tab;
     let mut picked = None;
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         ui.columns(TABS.len(), |cols| {
             for (ui, (id, icon, title, about)) in cols.iter_mut().zip(TABS) {
                 if tab(ui, icon, title, about, id == now).clicked() {
@@ -64,17 +88,25 @@ pub fn header(ui: &mut Ui, v: &mut View) {
     if let Some(tab) = picked {
         v.open_tab(tab);
     }
-    ui.add_space(6.0);
+    ui.add_space(2.0);
+    if v.side_preview {
+        hint(ui, TABS[v.tab as usize].3);
+    }
+    ui.add_space(4.0);
 }
 
 pub fn page(ui: &mut Ui, v: &mut View) {
     if !v.settings.welcomed {
         welcome(ui, v);
     }
+    if v.tab.has_preview() && !v.side_preview {
+        card(ui, |ui| preview::short(ui, v));
+    }
     match v.tab {
-        Tab::Filter => filter::tab(ui, v),
-        Tab::Monitors => monitors::tab(ui, v),
-        Tab::Auto => auto::tab(ui, v),
+        Tab::Filter => gallery::tab(ui, v),
+        Tab::Tune => tune::tab(ui, v),
+        Tab::Screen => monitors::tab(ui, v),
+        Tab::Hdr => auto::tab(ui, v),
         Tab::All => overview::tab(ui, v),
     }
 }
@@ -84,28 +116,23 @@ fn welcome(ui: &mut Ui, v: &mut View) {
         card_title(ui, "Welcome");
         let t = crate::ui::theme::pal(ui);
         for text in [
-            "1. Filter: pick a look. It covers everything on your screen, in any video player.",
-            "2. Monitors: set brightness, contrast and more inside each screen.",
-            "3. Auto mode: only if you use HDR. It changes the look when HDR goes on or off.",
-            "Then save all three as a profile, for example for one film, and come back to it with one click.",
+            "1. Choose a screen at the top, or all of them.",
+            "2. Click a filter below. It is on at once.",
+            "3. Save it all as a profile, for example for one film. One click brings it back.",
         ] {
             ui.label(RichText::new(text).color(t.text));
         }
         ui.add_space(4.0);
-        for text in [
-            "Protected video, such as Netflix, can't be filtered. The filter steps aside there.",
-            "Turn the filter off in online games with anti-cheat. An overlay can look suspicious to them.",
-            "Screenshots and recordings show the normal picture, without the filter.",
-        ] {
-            hint(ui, text);
-        }
-        let panic = v.settings.hotkeys.panic.clone();
-        ui.label(heavy(format!("{panic} puts everything back at any time."), 13.5).color(t.text));
+        hint(
+            ui,
+            "Protected video, such as Netflix, can't be filtered. Turn the filter off in online games with anti-cheat. Screenshots show the normal picture.",
+        );
+        let panic = &v.settings.hotkeys.panic;
+        hint(ui, format!("{panic} puts everything back at any time."));
         ui.add_space(4.0);
-        if button(ui, "Start with a filter", Kind::Primary).clicked() {
+        if button(ui, "Got it", Kind::Primary).clicked() {
             v.settings.welcomed = true;
             v.open(Page::Setup);
-            v.open_tab(Tab::Filter);
         }
     });
 }

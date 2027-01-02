@@ -1,18 +1,18 @@
-//! The list on the left: the setup, the profiles and the other pages.
+//! The list on the left: the profiles first, because one click on them sets up everything.
 
 use super::pages::Page;
 use super::parts::*;
 use super::theme::{self, pal};
 use super::view::View;
-use crate::profile::Profile;
+use crate::profile::{Profile, MONITOR_DEFAULT};
 use crate::state::{headline, FilterState, Settings};
 use eframe::egui::{
     self, pos2, vec2, Align2, Color32, FontId, Rect, Response, RichText, Sense, Ui,
 };
 
 const MORE: [(Page, &str, UiIcon); 3] = [
+    (Page::App, "Settings", UiIcon::Sliders),
     (Page::Hotkeys, "Hotkeys", UiIcon::Keyboard),
-    (Page::App, "App settings", UiIcon::Sliders),
     (Page::Check, "Check this PC", UiIcon::Check),
 ];
 
@@ -24,8 +24,15 @@ pub fn show(ui: &mut Ui, v: &mut View) {
     });
     ui.add_space(10.0);
     ui.spacing_mut().item_spacing.y = 3.0;
-    let here = v.page == Page::Setup;
-    if entry(ui, "My setup", "", UiIcon::Film, here).clicked() {
+    if entry(
+        ui,
+        "Filters and screens",
+        "",
+        UiIcon::Film,
+        v.page == Page::Setup,
+    )
+    .clicked()
+    {
         v.open(Page::Setup);
     }
     group(ui, "Profiles");
@@ -48,12 +55,21 @@ fn profiles(ui: &mut Ui, v: &mut View) {
     // The other pages and the state below need about this much
     let room = (ui.available_height() - 290.0).max(100.0);
     let mut picked = None;
+    let plain = v.is_plain();
     egui::ScrollArea::vertical()
         .id_salt("profiles")
         .max_height(room)
         .show(ui, |ui| {
+            let about = "No filter, and every screen with its own settings";
+            let line = "No filter, own settings";
+            if entry(ui, "Monitor default", line, UiIcon::Monitor, plain)
+                .on_hover_text(about)
+                .clicked()
+            {
+                picked = Some(MONITOR_DEFAULT.to_string());
+            }
             for p in &v.settings.profiles {
-                let current = v.settings.profile.as_ref() == Some(&p.id);
+                let current = !plain && v.settings.profile.as_ref() == Some(&p.id);
                 let default = v.settings.start_profile.as_ref() == Some(&p.id);
                 let icon = if default {
                     UiIcon::StarFull
@@ -72,10 +88,14 @@ fn profiles(ui: &mut Ui, v: &mut View) {
         });
     if let Some(id) = picked {
         v.open(Page::Setup);
-        v.use_profile(&id);
+        if id == MONITOR_DEFAULT {
+            v.reset();
+        } else {
+            v.use_profile(&id, None);
+        }
     }
-    if entry(ui, "New profile", "", UiIcon::Plus, false)
-        .on_hover_text("Saves the filter, the monitors and auto mode as they are now")
+    if entry(ui, "Save as a new profile", "", UiIcon::Plus, false)
+        .on_hover_text("Keeps the filter, the screen settings and HDR as they are now")
         .clicked()
     {
         v.open(Page::Setup);
@@ -93,11 +113,11 @@ fn summary(p: &Profile, settings: &Settings, v: &View) -> String {
     )];
     let screens: Vec<&str> = p.monitors.values().map(|s| s.name.as_str()).collect();
     lines.push(match screens.is_empty() {
-        true => "Monitors: left as they are".into(),
-        false => format!("Monitors: {}", screens.join(", ")),
+        true => "Screens: left as they are".into(),
+        false => format!("Screens: {}", screens.join(", ")),
     });
     lines.push(format!(
-        "Auto mode: {}",
+        "Another look for HDR: {}",
         if p.auto.on { "on" } else { "off" }
     ));
     if settings.start_profile.as_ref() == Some(&p.id) {
@@ -171,13 +191,17 @@ fn bottom(ui: &mut Ui, v: &mut View) {
             }
         });
         ui.add_space(2.0);
-        let line = headline(&v.snap, &v.library);
-        ui.add(egui::Label::new(RichText::new(line).size(12.0).color(t.mute)).truncate());
+        if v.snap.filter != FilterState::Off {
+            let line = headline(&v.snap, &v.library);
+            ui.add(egui::Label::new(RichText::new(line).size(12.0).color(t.mute)).truncate());
+        }
         let (color, text) = match &v.snap.filter {
-            FilterState::On(_) => (t.good, "On"),
-            FilterState::Starting | FilterState::Paused(_) => (t.accent, "Waiting"),
-            FilterState::Stopped(_) => (t.danger, "Stopped"),
-            FilterState::Off => (t.mute, "Off"),
+            FilterState::On(_) => (t.good, "Filter on"),
+            FilterState::Starting | FilterState::Paused(_) | FilterState::Asleep => {
+                (t.accent, "Waiting")
+            }
+            FilterState::Stopped(_) => (t.danger, "Filter stopped"),
+            FilterState::Off => (t.mute, "Filter off"),
         };
         status_dot(ui, color, text);
     });

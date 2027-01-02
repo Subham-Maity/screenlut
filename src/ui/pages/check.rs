@@ -125,12 +125,6 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     numbers(ui, v);
     card(ui, |ui| {
         card_title(ui, "How the filter works here");
-        toggle_setting(
-            ui,
-            "Basic look",
-            "For slow PCs. No delay, but only tint, contrast and saturation, and always on all monitors.",
-            &mut v.settings.basic,
-        );
         setting(
             ui,
             "Capture",
@@ -224,9 +218,8 @@ fn numbers(ui: &mut Ui, v: &View) {
                 );
             }
             row(ui, "Capture", "", method(s.method).into());
-            if s.lighter {
-                hint(ui, "Clarity is off to keep the picture smooth.");
-            }
+            let light = if s.light { "Light" } else { "Full" };
+            row(ui, "Quality", "", light.into());
         });
     }
 }

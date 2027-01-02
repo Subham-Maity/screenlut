@@ -1,4 +1,4 @@
-//! The profile in use, and everything that can be done with it.
+//! The profile in use, the switch for the filter, and the way back to normal.
 
 use crate::state::{headline, FilterState, FromUi};
 use crate::ui::parts::*;
@@ -10,11 +10,17 @@ const DELETE: &str = "delete profile";
 
 pub fn show(ui: &mut Ui, v: &mut View) {
     let t = pal(ui);
-    let profile = v.settings.current_profile().cloned();
+    let plain = v.is_plain();
+    let profile = v.settings.current_profile().filter(|_| !plain).cloned();
     let changed = (profile.as_ref()).is_some_and(|p| p.is_changed(&v.settings, &v.snap.monitors));
+    let name = match &profile {
+        Some(p) => &p.name,
+        None if plain => "Monitor default",
+        None => "New setup",
+    };
     ui.horizontal(|ui| {
-        let on = v.snap.filter.is_wanted();
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let on = v.snap.filter.is_wanted();
             let mut wanted = on;
             if toggle(ui, &mut wanted, "Filter").changed() {
                 v.turn(wanted);
@@ -22,82 +28,91 @@ pub fn show(ui: &mut Ui, v: &mut View) {
             let keys = &v.settings.hotkeys.filter;
             ui.label(heavy(if on { "Filter on" } else { "Filter off" }, 13.5).color(t.soft))
                 .on_hover_text(format!("{keys} does the same in every program."));
+            ui.add_space(4.0);
+            if icon_button(ui, UiIcon::Back, "Reset everything")
+                .on_hover_text(
+                    "No filter, and every screen with its own settings again. Your profiles stay.",
+                )
+                .clicked()
+            {
+                v.reset();
+            }
             ui.add_space(6.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let name = profile.as_ref().map_or("My setup", |p| &p.name);
-                ui.add(egui::Label::new(heavy(name, 24.0).color(t.text)).truncate());
-                if changed {
-                    badge(ui, "Not saved yet");
-                }
-                let first = v.settings.start_profile.as_ref();
-                if first.is_some() && first == profile.as_ref().map(|p| &p.id) {
-                    badge(ui, "Default");
-                }
+                ui.add(egui::Label::new(heavy(name, 22.0).color(t.text)).truncate());
             });
         });
     });
-    let text = match (&profile, changed) {
-        _ if matches!(v.naming_profile, Some((None, _))) => {
-            "Give it a name. It saves the filter, the monitors and auto mode as they are now."
-        }
-        (Some(_), true) => "You changed something in the tabs below. Save it, or go back.",
-        (Some(_), false) => "The filter, monitors and auto mode below are saved in this profile.",
-        _ if v.settings.profiles.is_empty() => {
-            "Set up the tabs below. Then save everything as a profile, for example for one film."
-        }
-        _ => "No profile is in use. Save these settings as a new one, or pick one on the left.",
-    };
-    ui.add(egui::Label::new(RichText::new(text).size(13.0).color(t.mute)).wrap());
-    ui.add_space(2.0);
     ui.horizontal_wrapped(|ui| match v.naming_profile.take() {
         Some(naming) => name_field(ui, v, naming),
-        None => actions(ui, v, profile.map(|p| (p.id, p.name)), changed),
+        None => match profile {
+            Some(p) => actions(ui, v, (p.id, p.name), changed),
+            None if plain => {
+                say(ui, "No filter. Every screen uses its own settings.");
+                let back = v.settings.last.is_some();
+                if back && small(ui, "Bring my last setup back").clicked() {
+                    v.send(FromUi::BringBack);
+                }
+            }
+            None => {
+                say(ui, "Not saved yet.");
+                if button(ui, "Save as a profile", Kind::Primary)
+                    .on_hover_text("Keeps the filter, the screen settings and HDR under one name.")
+                    .clicked()
+                {
+                    v.naming_profile = Some((None, String::new()));
+                }
+            }
+        },
     });
-    if let FilterState::Paused(_) = v.snap.filter {
+    if let FilterState::Paused(_) | FilterState::Asleep = v.snap.filter {
         hint(ui, headline(&v.snap, &v.library));
     }
-    ui.add_space(8.0);
+    ui.add_space(6.0);
 }
 
-fn actions(ui: &mut Ui, v: &mut View, profile: Option<(String, String)>, changed: bool) {
-    let Some((id, name)) = profile else {
-        if button(ui, "Save as profile", Kind::Primary).clicked() {
-            v.naming_profile = Some((None, String::new()));
-        }
-        reset(ui, v);
-        return;
-    };
+fn say(ui: &mut Ui, text: &str) {
+    let color = pal(ui).mute;
+    ui.label(RichText::new(text).size(13.0).color(color));
+}
+
+fn actions(ui: &mut Ui, v: &mut View, (id, name): (String, String), changed: bool) {
     if v.is_asking(DELETE) {
-        ui.label(RichText::new("It can't be brought back.").color(pal(ui).soft));
+        say(ui, "It can't be brought back.");
         if v.confirmed(ui, DELETE, "", "Delete this profile") {
             v.settings.delete_profile(&id);
             v.say = Some("The profile is deleted. Your current settings stay.".into());
         }
         return;
     }
-    let kind = if changed { Kind::Primary } else { Kind::Normal };
-    if button(ui, "Save changes", kind)
-        .on_hover_text("Stores all three tabs and whether the filter is on.")
-        .clicked()
-    {
-        v.save_profile(&id);
-    }
-    if changed && button(ui, "Go back to saved", Kind::Normal).clicked() {
-        v.use_profile(&id);
-    }
-    if button(ui, "Save as new", Kind::Normal).clicked() {
-        v.naming_profile = Some((None, String::new()));
-    }
-    reset(ui, v);
     let is_default = v.settings.start_profile.as_ref() == Some(&id);
-    ui.menu_button(heavy("More", 13.0), |ui| {
+    if changed {
+        say(ui, "You changed something.");
+        if button(ui, "Save changes", Kind::Primary)
+            .on_hover_text("Stores the filter, the screen settings and HDR in this profile.")
+            .clicked()
+        {
+            v.save_profile(&id);
+        }
+        if button(ui, "Undo changes", Kind::Normal).clicked() {
+            v.use_profile(&id, None);
+        }
+    } else if is_default {
+        say(ui, "All saved. ScreenLUT starts with this profile.");
+    } else {
+        say(ui, "All saved in this profile.");
+    }
+    ui.menu_button(heavy("More", 12.5), |ui| {
+        if ui.button("Save as a new profile").clicked() {
+            v.naming_profile = Some((None, String::new()));
+        }
         if ui.button("Rename").clicked() {
             v.naming_profile = Some((Some(id.clone()), name));
         }
         let text = if is_default {
             "Don't start with this profile"
         } else {
-            "Make default: start with this profile"
+            "Start ScreenLUT with this profile"
         };
         if ui.button(text).clicked() {
             v.settings.start_profile = (!is_default).then(|| id.clone());
@@ -107,16 +122,6 @@ fn actions(ui: &mut Ui, v: &mut View, profile: Option<(String, String)>, changed
             v.ask(DELETE);
         }
     });
-}
-
-fn reset(ui: &mut Ui, v: &mut View) {
-    if button(ui, "Reset everything", Kind::Normal)
-        .on_hover_text("Filter off, and your original monitor settings back. Profiles stay.")
-        .clicked()
-    {
-        v.flush();
-        v.send(FromUi::Restore(None));
-    }
 }
 
 fn name_field(ui: &mut Ui, v: &mut View, (id, mut name): (Option<String>, String)) {

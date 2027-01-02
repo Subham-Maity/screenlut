@@ -11,6 +11,8 @@ use std::sync::Arc;
 
 const SMALL: [usize; 2] = [240, 135];
 const LARGE: [usize; 2] = [560, 315];
+/// The name of the small picture without any filter
+pub const PLAIN: &str = "";
 
 /// What the preview shows.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -105,6 +107,7 @@ impl Previews {
             let (library, ctx) = (library.clone(), ctx.clone());
             std::thread::spawn(move || {
                 let scene = Picture::sample(SMALL[0], SMALL[1]);
+                let _ = send.send((PLAIN.into(), image(&scene)));
                 for entry in library.entries().iter().filter(|e| e.usable) {
                     let look = Look {
                         filter: entry.id.clone(),
