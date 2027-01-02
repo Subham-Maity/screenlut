@@ -95,11 +95,26 @@ fn compile_shaders() {
     }
 }
 
+/// `SCREENLUT_PACK` names a file with more filters. Everything works without it.
+fn add_filters() {
+    println!("cargo:rerun-if-env-changed=SCREENLUT_PACK");
+    let data = match std::env::var("SCREENLUT_PACK") {
+        Ok(path) if !path.is_empty() => {
+            println!("cargo:rerun-if-changed={path}");
+            std::fs::read(path).expect("SCREENLUT_PACK can't be read")
+        }
+        _ => Vec::new(),
+    };
+    let out = std::env::var("OUT_DIR").unwrap();
+    std::fs::write(Path::new(&out).join("filters.pack"), data).unwrap();
+}
+
 fn main() {
     use embed_manifest::manifest::{DpiAwareness, ExecutionLevel};
     use embed_manifest::{embed_manifest, new_manifest};
 
     compile_shaders();
+    add_filters();
     embed_manifest(
         new_manifest("ScreenLUT.App")
             .requested_execution_level(ExecutionLevel::AsInvoker)
