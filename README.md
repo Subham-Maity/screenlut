@@ -40,7 +40,7 @@ It also talks to the monitor itself. Brightness, contrast, gamma, colours, black
 - Change brightness, gamma or low blue light of all monitors from one place
 - Switch HDR on and have the right look and brightness follow by themselves
 
-> **Small by design.** One file of about 6 MB. In the tray it needs about 6 MB of RAM and no measurable processor time, with the window open about 110 MB. <sub>Measured on Windows 11 with the filter off, version 0.1.0.</sub>
+> **Small by design.** One file of about 14 MB, with all filters inside. In the tray it needs about 6 MB of RAM and no measurable processor time, with the window open about 110 MB. <sub>Memory measured on Windows 11 with the filter off, version 0.1.0.</sub>
 
 ## What happens when…
 
