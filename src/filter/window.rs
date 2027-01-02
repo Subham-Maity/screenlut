@@ -18,7 +18,8 @@ pub enum Kind {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Front {
-    /// Another film in the same browser has another title, and so another number
+    /// Another film in the same browser has another title, and so another number. Other programs
+    /// keep one number for all their windows.
     pub number: u64,
     /// It asks Windows to keep it out of captures
     pub closed: bool,
@@ -85,22 +86,31 @@ pub fn kind_of(program: &str) -> Kind {
 
 /// The window at a point of the desktop. Our own overlay doesn't count: clicks go through it.
 pub fn at(x: i32, y: i32) -> Front {
-    let mut title = [0u16; 256];
-    let mut number = DefaultHasher::new();
-    let mut affinity = 0;
-    let program = unsafe {
-        let inner = WindowFromPoint(POINT { x, y });
-        let window = GetAncestor(inner, GA_ROOT);
-        let length = GetWindowTextW(window, &mut title) as usize;
+    unsafe {
+        let window = GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT);
+        let mut affinity = 0;
         let _ = GetWindowDisplayAffinity(window, &mut affinity);
-        (window.0 as usize, &title[..length]).hash(&mut number);
-        program_of(window).unwrap_or_default()
-    };
-    Front {
-        number: number.finish(),
-        closed: affinity != 0,
-        kind: kind_of(&program),
+        let mut title = [0u16; 256];
+        let length = GetWindowTextW(window, &mut title) as usize;
+        let program = program_of(window).unwrap_or_default();
+        Front {
+            number: number(window.0 as usize, &program, &title[..length]),
+            closed: affinity != 0,
+            kind: kind_of(&program),
+        }
     }
+}
+
+/// What is looked at once. Every look can be seen, so an editor must not get a new one with every
+/// file and word in its title.
+fn number(window: usize, program: &str, title: &[u16]) -> u64 {
+    let mut number = DefaultHasher::new();
+    match kind_of(program) {
+        Kind::Streams => (window, title).hash(&mut number),
+        _ if program.is_empty() => window.hash(&mut number),
+        _ => program.hash(&mut number),
+    }
+    number.finish()
 }
 
 /// The file name of the program behind a window, such as `vlc.exe`.
@@ -134,5 +144,14 @@ mod tests {
         assert_eq!(kind_of("msedge.exe"), Kind::Streams);
         assert_eq!(kind_of("notepad.exe"), Kind::Other);
         assert_eq!(kind_of(""), Kind::Other);
+    }
+
+    #[test]
+    fn a_new_title_is_only_new_where_films_are_shown() {
+        let (one, two) = (&[1u16][..], &[2u16][..]);
+        assert_eq!(number(1, "code.exe", one), number(2, "code.exe", two));
+        assert_ne!(number(1, "code.exe", one), number(1, "telegram.exe", one));
+        assert_ne!(number(1, "msedge.exe", one), number(1, "msedge.exe", two));
+        assert_ne!(number(1, "", one), number(2, "", one));
     }
 }

@@ -1,6 +1,7 @@
 //! The filter process. It only runs while a filter is on, and ending it is always safe: its
 //! windows disappear with it and the normal picture is back.
 
+mod above;
 mod basic;
 mod black;
 mod blind;

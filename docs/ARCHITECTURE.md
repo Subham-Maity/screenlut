@@ -15,7 +15,7 @@ They talk in JSON lines over the input and output of the child process. If `core
 1. **Capture.** Desktop Duplication gives a copy of each monitor on the graphics card. Where it doesn't work, Windows Graphics Capture is used.
 2. **Colour.** A pixel shader looks every pixel up in a table of 33 x 33 x 33 colours, with tetrahedral interpolation.
 3. **HDR.** The brightness of a pixel is compressed into the SDR range with one factor for all three channels, looked up, and expanded again. So one table works for both, and highlights keep their brightness.
-4. **Show.** A window on top of everything shows the result. Mouse and keyboard go through it, and it is left out of every capture, so it doesn't film itself.
+4. **Show.** A window on top of everything shows the result. Mouse and keyboard go through it, and it is left out of every capture, so it doesn't film itself. Menus and tooltips open above it, so Windows reports every new window and the filter goes above it at once (`src/filter/above.rs`).
 
 Each monitor has its own thread and its own Direct3D device. On laptops with two graphics cards it is the card that the monitor is connected to.
 
@@ -31,14 +31,14 @@ There are three qualities:
 - When the size, place or HDR state of a display changes, the filter on it is taken away at once and made again after 1.5 quiet seconds. A capture that ends right after it was opened is not opened again and again.
 - The first picture after opening a capture is empty and never shown. If the capture stays completely black, it is compared with the screen, and opened again when only the capture is black (`src/filter/blind.rs`).
 - If the graphics driver resets, the filter is started again once and then stays off.
-- If too many pictures come late, clarity is left out, then the quality goes down to Light and at last to Basic.
+- If the graphics card is busy most of the time, or too few pictures for a film arrive, clarity is left out, then the quality goes down to Light and at last to Basic.
 - A large black area in the capture can mean protected video. Films have black bars and dark scenes too, so the overlay only hides for a look when the area stands still for a while, at most a few times, and never over a known video player.
 - While the screens are off, asleep or being changed, there is no filter and no monitor is asked for anything. The filter returns 4 seconds after the screens are on, the monitors 5 seconds later (`src/core/power.rs`). A switch of HDR counts as such a change: the filter goes first, then HDR is switched.
 - The panic hotkey is handled by `core`. It doesn't wait for the filter, the window or a monitor.
 
 ## Monitors
 
-HDR and SDR brightness go through the display configuration of Windows. Brightness, contrast and colours go through DDC/CI, and through WMI for a laptop screen. One thread per monitor, because an answer can take long.
+HDR and SDR brightness go through the display configuration of Windows. Brightness, contrast and colours go through DDC/CI, and through WMI for a laptop screen. One thread per monitor, because an answer can take long. Reading everything takes ten seconds and more, so what the user wants always goes first and stops the reading (`src/display/queue.rs`).
 
 Before the first change of a value, the old one is written to `originals.json`. A write is checked by reading the value back. The list of features a monitor claims to have is never read, because that call can crash Windows with some monitors. Each feature is asked for on its own instead, and only what answers sensibly is shown. All of them are in `src/display/feature.rs`.
 

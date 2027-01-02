@@ -1,8 +1,9 @@
 //! Keeps the list of monitors up to date for `core`. Nothing in here waits: slow work runs on one
 //! thread for Windows and one per monitor, and the answers come back as messages.
 
-use super::ddc::{self, Answer, Job};
+use super::ddc::{self, Answer};
 use super::originals::Store;
+use super::queue::Job;
 use super::targets::{self, Target};
 use super::{hdr, Feature, Link, Monitor};
 use std::collections::BTreeMap;
@@ -143,10 +144,11 @@ impl Manager {
                 control.value = *value;
             }
         }
+        let _ = line.jobs.send(Job::Apply(values));
         if monitor.link == Link::NotAsked {
             monitor.link = Link::Reading;
+            let _ = line.jobs.send(Job::Read);
         }
-        let _ = line.jobs.send(Job::Apply(values));
     }
 
     /// Puts the original values back, on one monitor or on all.
@@ -158,7 +160,12 @@ impl Manager {
                 .filter(|_| key.is_none_or(|k| k == m.key));
             if let Some(line) = line {
                 let values = self.store.lock().unwrap().to_restore(&m.key, m.hdr);
-                self.put_back(line, values);
+                if values.is_empty() {
+                    // A profile may still be on its way into the monitor
+                    let _ = line.jobs.send(Job::Restore(values));
+                } else {
+                    self.put_back(line, values);
+                }
             }
         }
     }
@@ -185,13 +192,10 @@ impl Manager {
         if values.is_empty() {
             return;
         }
-        let inside = values.iter().any(|(f, _)| f.in_monitor());
         let _ = self
             .windows
             .send(WindowsJob::Restore(line.target.clone(), values.clone()));
-        if inside {
-            let _ = line.jobs.send(Job::Restore(values));
-        }
+        let _ = line.jobs.send(Job::Restore(values));
     }
 
     /// Values of a run that crashed, as far as they can be put back now. The SDR brightness of
