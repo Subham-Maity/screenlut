@@ -36,6 +36,8 @@ pub struct App {
     /// How often `goodbye` has looked whether the monitors are done
     pub(super) farewells: u32,
     pub(super) front: Option<Watch>,
+    /// The profile for the start, which waits for the list of monitors
+    pub(super) pending: Option<String>,
     pub(super) events: Receiver<Event>,
     pub(super) send: Sender<Event>,
     /// The last field: everything else ends before the job ends its programs
@@ -81,6 +83,7 @@ impl App {
             displays: Vec::new(),
             farewells: 0,
             front: None,
+            pending: None,
             events,
             send,
             job: Job::new()?,
@@ -93,7 +96,10 @@ impl App {
             startup::set(true);
         }
         self.watch_front();
-        if self.settings.resume && self.settings.was_on {
+        let start = self.settings.start_profile.clone();
+        if start.is_some() && !self.manager.has_left_over() {
+            self.pending = start;
+        } else if self.settings.resume && self.settings.was_on {
             self.turn(true);
         }
         self.tell();
@@ -149,6 +155,7 @@ impl App {
                     self.pick(&id);
                     self.turn(true);
                 }
+                Pick::Profile(id) => self.use_profile(&id),
                 Pick::Hdr(key) => {
                     let on = self
                         .manager
@@ -168,7 +175,9 @@ impl App {
         match Action::ALL.get(id) {
             Some(Action::Filter) => self.turn(!self.watchdog.state.is_wanted()),
             Some(Action::Next) => {
-                let now = self.settings.look_for(self.main_hdr()).filter.clone();
+                let now = (self.settings.look_on(self.manager.monitors().first()))
+                    .filter
+                    .clone();
                 if let Some(id) = self
                     .library
                     .next(&now, &self.settings.favourites)
@@ -178,6 +187,11 @@ impl App {
                 }
             }
             Some(Action::Panic) => self.reset_everything(),
+            Some(Action::Profile) => {
+                if let Some(id) = self.settings.next_profile().map(|p| p.id.clone()) {
+                    self.use_profile(&id);
+                }
+            }
             None => {}
         }
         self.after_change();
@@ -253,6 +267,7 @@ impl App {
                 feature,
                 value,
             } => self.manager.set(&monitor, feature, value),
+            FromUi::Profile(id) => self.use_profile(&id),
             FromUi::Restore(Some(monitor)) => self.manager.restore(Some(&monitor)),
             FromUi::Restore(None) => self.reset_everything(),
             FromUi::Accept(monitor) => self.manager.accept(&monitor),
@@ -282,10 +297,6 @@ impl App {
             .iter()
             .map(|m| m.display.clone())
             .collect()
-    }
-
-    pub(super) fn main_hdr(&self) -> bool {
-        self.manager.monitors().first().is_some_and(|m| m.hdr)
     }
 
     pub(super) fn watch_front(&mut self) {

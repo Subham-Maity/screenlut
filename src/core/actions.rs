@@ -2,7 +2,6 @@
 
 use super::app::{teller, App};
 use super::{foreground, hotkeys, startup, LEAVE};
-use crate::display::Feature;
 use crate::presets::Look;
 use crate::state::Settings;
 use std::collections::BTreeMap;
@@ -60,8 +59,38 @@ impl App {
             strength: entry.strength,
             tweaks: Default::default(),
         };
-        *self.settings.look_for_mut(self.main_hdr()) = look;
+        let main = self.manager.monitors().first();
+        *self.settings.look_on_mut(main) = look;
         self.update_filter();
+        self.save_soon();
+    }
+
+    /// Everything a profile holds: the filter, auto mode and the values inside the monitors.
+    pub(super) fn use_profile(&mut self, id: &str) {
+        let Some(profile) = self.settings.profiles.iter().find(|p| p.id == id).cloned() else {
+            return;
+        };
+        let monitors = self.manager.monitors().to_vec();
+        profile.load(&mut self.settings, &monitors);
+        self.turn(profile.filter_on);
+        let mut other_mode = None;
+        for monitor in &monitors {
+            if let Some(values) = profile.values_for(monitor) {
+                self.manager.apply(&monitor.key, values);
+                let saved_hdr = profile.monitors[&monitor.key].hdr;
+                if saved_hdr != monitor.hdr {
+                    other_mode =
+                        Some((monitor.name.clone(), if saved_hdr { "HDR" } else { "SDR" }));
+                }
+            }
+        }
+        self.say(match other_mode {
+            Some((name, mode)) => format!(
+                "{} is in use. Its settings for {name} were saved in {mode}, so they were left out.",
+                profile.name
+            ),
+            None => format!("{} is in use.", profile.name),
+        });
         self.save_soon();
     }
 
@@ -97,6 +126,8 @@ impl App {
     pub(super) fn reset_everything(&mut self) {
         self.turn(false);
         self.settings.auto.on = false;
+        self.settings.profile = None;
+        self.pending = None;
         self.manager.restore(None);
         self.say("The filter is off and your original settings are coming back.".into());
     }
@@ -138,6 +169,9 @@ impl App {
                 self.apply_auto_values(Some(&key));
             }
         }
+        if let Some(id) = (self.pending).take_if(|_| !self.manager.monitors().is_empty()) {
+            self.use_profile(&id);
+        }
         if self.watchdog.is_running() {
             if self.display_names() == self.displays {
                 self.update_filter();
@@ -155,21 +189,12 @@ impl App {
         }
         let mut wanted = Vec::new();
         for monitor in self.manager.monitors() {
-            if only.is_some_and(|key| key != monitor.key) {
+            let left_alone = self.settings.leave.contains(&monitor.key);
+            if left_alone || only.is_some_and(|key| key != monitor.key) {
                 continue;
             }
-            let mode = if monitor.hdr {
-                &self.settings.auto.hdr
-            } else {
-                &self.settings.auto.sdr
-            };
-            for (feature, value) in [
-                (Feature::Brightness, mode.brightness),
-                (Feature::Contrast, mode.contrast),
-            ] {
-                if let Some(value) = value {
-                    wanted.push((monitor.key.clone(), feature, value));
-                }
+            for (feature, value) in self.settings.auto.values(monitor.hdr) {
+                wanted.push((monitor.key.clone(), feature, value));
             }
         }
         if !wanted.is_empty() {

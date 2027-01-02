@@ -10,5 +10,6 @@ pub mod files;
 pub mod filter;
 pub mod ipc;
 pub mod presets;
+pub mod profile;
 pub mod state;
 pub mod ui;

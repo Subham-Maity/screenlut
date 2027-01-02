@@ -11,6 +11,7 @@ pub enum Pick {
     Toggle,
     Auto,
     Filter(String),
+    Profile(String),
     Hdr(String),
     Reset,
     Exit,
@@ -23,6 +24,8 @@ struct Shown {
     auto: bool,
     filter: String,
     filters: Vec<(String, String)>,
+    profile: Option<String>,
+    profiles: Vec<(String, String)>,
     monitors: Vec<(String, String, bool)>,
     tooltip: String,
 }
@@ -39,6 +42,7 @@ enum Entry {
     Toggle,
     Auto,
     Filter(String),
+    Profile(String),
     Hdr(String),
     Reset,
     Exit,
@@ -82,6 +86,7 @@ impl Tray {
                 Entry::Toggle => Pick::Toggle,
                 Entry::Auto => Pick::Auto,
                 Entry::Filter(id) => Pick::Filter(id),
+                Entry::Profile(id) => Pick::Profile(id),
                 Entry::Hdr(key) => Pick::Hdr(key),
                 Entry::Reset => Pick::Reset,
                 Entry::Exit => Pick::Exit,
@@ -98,7 +103,6 @@ impl Tray {
         library: &Library,
         line: &str,
     ) {
-        let hdr = monitors.first().is_some_and(|m| m.hdr);
         // Favourites, or the first few when there are none
         let filters = library
             .entries()
@@ -112,8 +116,12 @@ impl Tray {
         let shown = Shown {
             on: filter.is_wanted(),
             auto: settings.auto.on,
-            filter: settings.look_for(hdr).filter.clone(),
+            filter: settings.look_on(monitors.first()).filter.clone(),
             filters,
+            profile: settings.profile.clone(),
+            profiles: (settings.profiles.iter())
+                .map(|p| (p.id.clone(), p.name.clone()))
+                .collect(),
             monitors: monitors
                 .iter()
                 .filter(|m| m.hdr_supported)
@@ -150,6 +158,15 @@ impl Tray {
             let item = CheckMenuItem::new(name, true, *id == shown.filter, None);
             items.push((item.id().clone(), Entry::Filter(id.clone())));
             let _ = filters.append(&item);
+        }
+        if !shown.profiles.is_empty() {
+            let profiles = Submenu::new("Profiles", true);
+            for (id, name) in &shown.profiles {
+                let item = CheckMenuItem::new(name, true, shown.profile.as_ref() == Some(id), None);
+                items.push((item.id().clone(), Entry::Profile(id.clone())));
+                let _ = profiles.append(&item);
+            }
+            let _ = menu.append(&profiles);
         }
         let _ = menu.append_items(&[&filters, &auto]);
         if !shown.monitors.is_empty() {
