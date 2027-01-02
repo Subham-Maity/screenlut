@@ -1,6 +1,6 @@
 [package]
 name = "screenlut"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.95"
 license = "MIT"
@@ -19,9 +19,11 @@ path = "src/main.rs"
 [dependencies]
 # OpenGL only: no second graphics stack next to the filter's own Direct3D 11
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts"] }
+chacha20poly1305 = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tray-icon = "0.26.1"
+zeroize = "1"
 windows = { version = "0.62.2", features = [
     "Foundation",
     "Graphics",
@@ -68,8 +70,10 @@ windows = { version = "0.62.2", features = [
 ] }
 
 [build-dependencies]
+chacha20poly1305 = "0.10"
 embed-manifest = "1.5.1"
 winresource = "0.1"
+zeroize = "1"
 
 [profile.release]
 opt-level = 3

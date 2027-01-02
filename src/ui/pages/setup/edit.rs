@@ -1,5 +1,6 @@
 //! The settings of the filter that is on the screen. A filter of the user keeps them itself, so
-//! they are the same in every profile. The filters of the app can't be changed, only copied.
+//! they are the same in every profile. A filter of the app can be changed on top, and the result is
+//! saved as an own filter.
 
 use super::{preview, tune};
 use crate::presets::{user, Entry, Kind as FilterKind};
@@ -34,7 +35,7 @@ pub fn head(ui: &mut Ui, v: &mut View) {
     }
     ui.add(Label::new(heavy(&entry.name, 16.0).color(t.accent)).truncate());
     if entry.kind != FilterKind::Mine {
-        locked(ui, v, &entry);
+        builtin(ui, v, &entry);
     } else if v.is_filter_changed() {
         ui.horizontal_wrapped(|ui| {
             if button(ui, "Save filter", Kind::Primary)
@@ -64,19 +65,30 @@ pub fn head(ui: &mut Ui, v: &mut View) {
     ui.add_space(4.0);
 }
 
-fn locked(ui: &mut Ui, v: &mut View, entry: &Entry) {
-    hint(
-        ui,
-        "This filter comes with ScreenLUT, so it can't be changed. Make your own version and change everything.",
-    );
-    if button(ui, "Make my own version", Kind::Primary).clicked() {
-        let text = v.library.free_name(&format!("My {}", entry.name));
-        v.naming = Some(Naming {
-            id: None,
-            about: entry.id.clone(),
-            text,
-        });
+/// Its own recipe stays unknown: every slider begins at 0, which is the filter as it was made.
+fn builtin(ui: &mut Ui, v: &mut View, entry: &Entry) {
+    if !v.is_filter_changed() {
+        hint(
+            ui,
+            "Change what you like on top of it. At 0 it looks as it was made.",
+        );
+        return;
     }
+    ui.horizontal_wrapped(|ui| {
+        if button(ui, "Save as my filter", Kind::Primary)
+            .on_hover_text("Your version goes to My filters. This filter stays as it is.")
+            .clicked()
+        {
+            v.naming = Some(Naming {
+                id: None,
+                about: entry.id.clone(),
+                text: v.name_for_own(&entry.id),
+            });
+        }
+        if button(ui, "Undo", Kind::Normal).clicked() {
+            v.undo_filter();
+        }
+    });
 }
 
 fn own(ui: &mut Ui, v: &mut View, entry: &Entry) {
@@ -104,10 +116,17 @@ fn own(ui: &mut Ui, v: &mut View, entry: &Entry) {
                     text,
                 });
             }
-            if small(ui, "Export").clicked() {
+            let about = match v.library.kept_back(&entry.id) {
+                Some(base) => format!(
+                    "The file holds only your own settings. {} is not in it, so it looks different there.",
+                    base.name
+                ),
+                None => "The file holds the whole filter.".to_string(),
+            };
+            if small(ui, "Export").on_hover_text(&about).clicked() {
                 if let Some(path) = dialogs::save(&entry.name) {
-                    v.say = Some(match user::export(&entry.id, &path) {
-                        Ok(()) => "The filter is exported.".into(),
+                    v.say = Some(match v.library.to_share(&entry.id).and_then(|p| user::export(&p, &path)) {
+                        Ok(()) => format!("Exported. {about}"),
                         Err(problem) => problem,
                     });
                 }
@@ -150,8 +169,7 @@ pub fn column(ui: &mut Ui, v: &mut View) {
         v.look_mut().strength = strength;
     }
     ui.add_space(4.0);
-    let free = v.look().is_mine();
-    tune::sections(ui, v, free);
+    tune::sections(ui, v);
 }
 
 /// Sliders that change nothing would only confuse.

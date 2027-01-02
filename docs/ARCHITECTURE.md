@@ -52,7 +52,9 @@ One setting can move others. Low blue light, for example, also changes the colou
 
 A profile holds the look, the looks of single monitors, the look for HDR and the monitor values. "Monitor default" is built in and empty. It is a copy, so changes in the window stay apart until they are saved.
 
-An own filter keeps its settings in its file. A look that uses it holds the same settings, so the running filter never has to read the file again. Saving a filter writes the file and every look that uses it (`Settings::sync`), so a filter is the same in all profiles. Filters of the app only have a strength. Looks from before version 0.4 are turned into own filters once (`src/upgrade.rs`).
+An own filter keeps its settings in its file. A look that uses it holds the same settings, so the running filter never has to read the file again. Saving a filter writes the file and every look that uses it (`Settings::sync`), so a filter is the same in all profiles. Changes on top of a filter of the app are saved as an own filter, which holds the ID of that filter and the changes. An exported file leaves out the ID of a filter from a pack (`Library::to_share`).
+
+A release build can hold a pack with more filters. `build.rs` locks the list and every table with XChaCha20-Poly1305 and a new key per build (`src/presets/seal.rs`), and the program opens one table at a time. The key has to be in the program too, so this slows copying down and can't rule it out. Looks from before version 0.4 are turned into own filters once (`src/upgrade.rs`).
 
 Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
 

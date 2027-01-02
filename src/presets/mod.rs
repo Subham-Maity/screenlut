@@ -2,6 +2,7 @@
 
 pub mod library;
 pub mod pack;
+pub mod seal;
 pub mod user;
 
 pub use library::{Entry, Kind, Library, Ready};
@@ -31,7 +32,7 @@ impl Default for Look {
 }
 
 impl Look {
-    /// Only these can be changed.
+    /// Made by the user. These keep their settings in a file.
     pub fn is_mine(&self) -> bool {
         self.filter.starts_with("mine-")
     }

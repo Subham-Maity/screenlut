@@ -72,7 +72,7 @@ Windows may warn you the first time, because the files are not signed. Click **M
 
 1. **Install and open it.** The window opens, and a small icon appears in the tray.
 2. **Choose a screen** at the top, or all of them.
-3. **Pick a filter.** The screen changes at once, and its settings open next to it. Filters of the app can't be changed: click **Make my own version** for your own touch.
+3. **Pick a filter.** The screen changes at once, and its settings open next to it. Change what you like, and **Save as my filter** keeps your version.
 4. **Save a profile** with a name, for example of the film. Under **Settings**, the app can start with it.
 5. **Close the window.** The filter stays on, and the app keeps working in the tray.
 
@@ -103,9 +103,9 @@ Profiles never switch HDR or change the volume.
 
 ### A filter for every mood
 
-- **32 favourites of the developer** in the downloads of this page: "Subham's Fav 1" to "Subham's Fav 32". Use them, change them, and save your version.
+- **32 favourites of the developer** in the downloads of this page: "Subham's Fav 1" to "Subham's Fav 32". Change everything on top of them and save your version. Their own recipes stay hidden.
 - **Eight starter filters:** Teal and Amber, Warm Evening, Cool Night, Soft Fade, Deep Contrast, Fresh Day, Pale Steel, and Black and White.
-- **Your own filters:** begin with a ready filter or with the normal picture. Each filter keeps its own settings, and a saved change reaches every profile that uses it. Export and import them as files.
+- **Your own filters:** begin with a ready filter or with the normal picture. Each filter keeps its own settings, and a saved change reaches every profile that uses it. Export and import them as files. On top of a "Subham's Fav", the file holds only your own settings.
 - **Your own LUTs:** import `.cube` files from your editing program.
 
 ### Colour grading as in film editing
@@ -132,7 +132,7 @@ Profiles never switch HDR or change the volume.
 The app asks each monitor what it supports and shows only that.
 
 <div align="center">
-<img src="assets/screenshots/built-in.png" alt="A filter of the app, with the button to make an own version, and the monitor settings next to it" width="760" />
+<img src="assets/screenshots/built-in.png" alt="A filter of the app with its settings, and the monitor settings next to it" width="760" />
 </div>
 
 ### HDR without the menus
@@ -290,4 +290,4 @@ ScreenLUT is written in Rust with [egui](https://github.com/emilk/egui) and Dire
 
 [MIT](LICENSE) © [Subham Maity](https://github.com/Subham-Maity)
 
-The "Subham's Fav" filters in the downloads are not part of this repository and not under the MIT License.
+The "Subham's Fav" filters in the downloads are not part of this repository and not under the MIT License. They are encrypted inside the program. That makes copying them hard, not impossible, because the program has to open them to use them.

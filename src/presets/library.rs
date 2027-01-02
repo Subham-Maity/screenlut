@@ -30,7 +30,7 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 enum Source {
     Recipe(Box<Recipe>),
-    /// The place of its table
+    /// The number of its table
     Pack(usize),
     /// A filter of this list with changes
     Based(String),
@@ -86,7 +86,7 @@ pub struct Library {
 impl Library {
     pub fn load() -> Self {
         let mut entries = Vec::new();
-        for (item, place) in pack::list(pack::inside()).unwrap_or_default() {
+        for (number, item) in pack::list().into_iter().enumerate() {
             entries.push(Entry {
                 id: item.id,
                 name: item.name,
@@ -96,7 +96,7 @@ impl Library {
                 usable: true,
                 effects: item.effects,
                 tweaks: Tweaks::default(),
-                source: Source::Pack(place),
+                source: Source::Pack(number),
             });
         }
         for recipe in starters() {
@@ -224,6 +224,22 @@ impl Library {
         }
     }
 
+    /// The built-in filter below an own one. It never goes into a file for others.
+    pub fn kept_back(&self, id: &str) -> Option<&Entry> {
+        let base = self.find(self.base(id)?)?;
+        (base.kind == Kind::Builtin).then_some(base)
+    }
+
+    /// What an exported file holds. On top of a built-in filter these are only the user's own
+    /// settings: with its ID, everyone who opens the file would get that filter too.
+    pub fn to_share(&self, id: &str) -> Result<user::Preset, String> {
+        let preset = user::load(id).ok_or("Only your own presets can be exported.")?;
+        Ok(match self.kept_back(id) {
+            Some(_) => preset.only_settings(),
+            None => preset,
+        })
+    }
+
     /// Two filters with one name can't be told apart.
     pub fn free_name(&self, name: &str) -> String {
         let taken = |n: &str| {
@@ -239,7 +255,7 @@ impl Library {
     fn table(&self, entry: &Entry) -> Option<Lut3d> {
         match &entry.source {
             Source::Recipe(recipe) => Some(recipe.lut()),
-            Source::Pack(place) => pack::table(pack::inside(), *place),
+            Source::Pack(number) => pack::table(*number),
             Source::Table => user::load(&entry.id)?.lut(),
             Source::Based(base) => {
                 let base = self.find(base).filter(|b| b.kind != Kind::Mine)?;
@@ -336,5 +352,32 @@ mod tests {
             library.next("gone", &["mine-1".into()]).unwrap().id,
             "mine-1"
         );
+    }
+
+    #[test]
+    fn a_shared_file_never_leads_to_a_built_in_filter() {
+        let look = |strength| Look {
+            filter: "cool-night".into(),
+            strength,
+            tweaks: Tweaks {
+                contrast: 12,
+                ..Default::default()
+            },
+        };
+        let mut library = Library::load();
+        let id = user::add(&user::Preset::new("Shared", &look(60)).unwrap()).unwrap();
+        library.add_own(vec![(id.clone(), user::load(&id).unwrap())]);
+        let text = |l: &Library| serde_json::to_string(&l.to_share(&id).unwrap()).unwrap();
+        // A starter filter is public, so the file may name it
+        assert!(text(&library).contains("cool-night"));
+        let base = (library.entries.iter_mut()).find(|e| e.id == "cool-night");
+        base.unwrap().kind = Kind::Builtin;
+        assert_eq!(
+            text(&library),
+            r#"{"format":"screenlut-preset","name":"Shared","base":"neutral","strength":60,"tweaks":{"contrast":12}}"#
+        );
+        // On this PC the filter still works as before
+        assert_eq!(library.base(&id), Some("cool-night"));
+        user::delete(&id).unwrap();
     }
 }

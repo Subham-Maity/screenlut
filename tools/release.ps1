@@ -50,8 +50,20 @@ if ($unpack.ExitCode -ne 0) { throw "Unpacking the installer failed" }
 if ($Trial) {
     "Trial build: not checked for private names"
 } else {
-    python tools\guard.py release "$dist\ScreenLUT-windows-x64.exe" "$dist\ScreenLUT-windows-x64.msi" $inside
+    $files = @("$dist\ScreenLUT-windows-x64.exe", "$dist\ScreenLUT-windows-x64.msi", $inside)
+    # The pack is locked inside the program, so its texts are checked in the plain file
+    $sealed = @()
+    if ($Pack) {
+        $files += $env:SCREENLUT_PACK
+        $newest = Get-ChildItem target\release\build -Recurse -Filter filters.pack | Sort-Object LastWriteTime | Select-Object -Last 1
+        $sealed = @("--sealed", $newest.FullName)
+    }
+    python tools\guard.py release @sealed @files
     Assert-Done "The check for private names"
+    if ($Pack) {
+        python tools\guard.py hidden $env:SCREENLUT_PACK "$dist\ScreenLUT-windows-x64.exe" $inside
+        Assert-Done "The check that the filters are locked"
+    }
 }
 
 $sums = Get-ChildItem $dist -File | Sort-Object Name | ForEach-Object {

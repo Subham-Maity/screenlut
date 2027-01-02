@@ -38,8 +38,7 @@ const PARTS: [(Part, &str, &str); 5] = [
     (Part::Detail, "Effects", "Effects that are not colour."),
 ];
 
-/// `free` is false for filters that can't be changed. Their values can still be looked at.
-pub fn sections(ui: &mut Ui, v: &mut View, free: bool) {
+pub fn sections(ui: &mut Ui, v: &mut View) {
     let before = v.look().tweaks;
     let mut t = before;
     for (part, title, about) in PARTS {
@@ -49,19 +48,19 @@ pub fn sections(ui: &mut Ui, v: &mut View, free: bool) {
             if part == Part::Detail && !v.settings.quality_now().has_effects() {
                 hint(ui, "The quality you use leaves out clarity and grain. You can change it under Settings.");
             }
-            ui.add_enabled_ui(free, |ui| match part {
+            match part {
                 Part::Light => light(ui, &mut t),
                 Part::Colour => colour(ui, &mut t),
                 Part::Wheels => wheels(ui, &mut t.wheels),
                 Part::Single => single(ui, &mut t.six),
                 Part::Detail => effects(ui, &mut t),
-            });
-            if free && undone != t && small(ui, "Set these back to 0").clicked() {
+            }
+            if undone != t && small(ui, "Set these back to 0").clicked() {
                 t = undone;
             }
         });
     }
-    if free && t != before {
+    if t != before {
         v.look_mut().tweaks = t;
     }
 }

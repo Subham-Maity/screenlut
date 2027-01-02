@@ -4,7 +4,9 @@
   guard.py staged            what is about to be committed (pre-commit hook)
   guard.py all               every tracked file (CI)
   guard.py message FILE      a commit message (commit-msg hook)
-  guard.py release PATH...   a finished exe, pack, installer or folder
+  guard.py release [--sealed FILE] PATH...
+                             a finished exe, pack, installer or folder. FILE is the encrypted pack
+  guard.py hidden PACK PATH...   nothing of the plain pack can be read in the finished files
 
 The maintainer can add a list of private names, one per line:
   git config screenlut.privatenames <file outside this repository>
@@ -216,6 +218,11 @@ def filter_tables(data):
 
 
 def check_release(paths):
+    sealed = b""
+    if paths[0] == "--sealed":
+        with open(paths[1], "rb") as file:
+            sealed = file.read()
+        paths = paths[2:]
     names = private_names()
     if names is None:
         sys.exit("guard: a release needs the list of private names. Nothing was checked.")
@@ -237,7 +244,9 @@ def check_release(paths):
         if has_private_name(os.path.basename(path), names, whole_words=False):
             hits.add("the file name holds a private name")
         for part, inner in unpacked(os.path.basename(path), data):
-            quiet = [(t, names) for t in release_texts(without_noise(inner))]
+            # Encrypted bytes hold every short word by chance. Their plain file is checked instead.
+            bare = inner.replace(sealed, bytes(len(sealed))) if sealed else inner
+            quiet = [(t, names) for t in release_texts(without_noise(bare))]
             for text, wanted in quiet + [(t, long_names) for t in release_texts(inner)]:
                 if any(has_private_name(line, wanted, whole_words=False) for line in text.split("\n")):
                     hits.add(f"{part} holds a private name")
@@ -250,6 +259,42 @@ def check_release(paths):
     return bad
 
 
+def check_hidden(pack, paths):
+    """The filters inside a release are locked. Looks for their list, names and numbers in plain form."""
+    with open(pack, "rb") as file:
+        plain = file.read()
+    spans = list(filter_tables(plain))
+    if len(spans) != 1:
+        sys.exit("guard: this is not a filter pack.")
+    start, end = spans[0]
+    size = 33**3 * 6
+    items = json.loads(plain[12:start])
+    secrets = {"the mark of a plain pack": plain[:8]}
+    for i, item in enumerate(items):
+        for key in ("name", "about"):
+            secrets[f"{key} {i + 1}"] = item[key].encode("utf-8")
+        # Places spread over the whole table, without the even ones at black and white
+        for part in range(1, 40):
+            at = start + i * size + part * (size // 40)
+            secrets[f"numbers {i + 1}.{part}"] = plain[at : at + 24]
+    files = []
+    for path in paths:
+        if os.path.isdir(path):
+            files += [os.path.join(d, f) for d, _, fs in os.walk(path) for f in fs]
+        else:
+            files.append(path)
+    bad = 0
+    for path in files:
+        with open(path, "rb") as file:
+            data = file.read()
+        found = [what for what, secret in secrets.items() if len(secret) > 3 and secret in data]
+        if found:
+            print(f"guard: {os.path.basename(path)}: {len(found)} parts of the pack are readable")
+        bad += len(found)
+    print(f"guard: {len(secrets)} parts of {len(items)} filters looked for in {len(files)} files, {bad} found.")
+    return bad
+
+
 def main():
     what = sys.argv[1] if len(sys.argv) > 1 else ""
     if what in ("staged", "all"):
@@ -258,6 +303,8 @@ def main():
         bad = check_message(sys.argv[2])
     elif what == "release" and len(sys.argv) > 2:
         bad = check_release(sys.argv[2:])
+    elif what == "hidden" and len(sys.argv) > 3:
+        bad = check_hidden(sys.argv[2], sys.argv[3:])
     else:
         sys.exit(__doc__)
     sys.exit(1 if bad else 0)

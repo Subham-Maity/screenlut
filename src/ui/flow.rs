@@ -157,23 +157,32 @@ impl Hand {
 fn from_a_new_filter_to_a_profile_and_back() {
     let mut h = Hand::new();
 
-    // A filter of the app is locked
+    // Changes on top of a filter of the app, and back
+    assert!(!h.sees("Save as my filter"));
     h.pull("Contrast", 0.9);
-    assert_eq!(h.look().tweaks, Default::default());
+    assert_eq!(h.look().filter, "teal-and-amber");
+    assert!(h.look().tweaks.contrast > 50);
+    h.click("Undo");
+    assert_eq!(h.look(), h.file("teal-and-amber"));
 
     // The name field belongs to one filter and is gone with the next one
-    h.click("Make my own version");
+    h.pull("Contrast", 0.9);
+    h.click("Save as my filter");
     assert!(h.sees("Cancel"));
     h.click("Cool Night");
+    assert_eq!(h.v.step, Some(Step::Filter("cool-night".into())));
+    h.click("Don't save");
     assert_eq!(h.look().filter, "cool-night");
     assert!(!h.sees("Cancel"));
 
-    // An own version, without leaving the page
-    h.click("Make my own version");
+    // The version of the user is a filter of its own, made without leaving the page
+    h.pull("Gamma", 0.6);
+    h.click("Save as my filter");
     h.enter();
     let mine = h.look().filter;
     assert!(h.look().is_mine(), "{mine}");
     assert!(h.sees("My Cool Night") && !h.sees("Save filter"));
+    assert_eq!(h.file("cool-night").tweaks, Default::default());
 
     // Its changes are kept in the filter
     h.pull("Contrast", 0.9);
@@ -241,5 +250,18 @@ fn from_a_new_filter_to_a_profile_and_back() {
         h.v.settings.profiles.last().unwrap().look.filter,
         "cool-night"
     );
+    // A profile never holds loose changes: they become a filter on the way
+    h.click("Fresh Day");
+    h.pull("Contrast", 0.3);
+    h.click("New profile");
+    h.enter();
+    let profile = h.v.settings.current_profile().unwrap().clone();
+    assert!(profile.look.is_mine());
+    assert_eq!(h.v.library.name(&profile.look.filter), "My Fresh Day");
+    assert_eq!(
+        (&profile.look, &h.file(&profile.look.filter)),
+        (&h.look(), &h.look())
+    );
+    assert!(h.sees("This profile is saved."));
     let _ = std::fs::remove_dir_all(crate::files::home());
 }

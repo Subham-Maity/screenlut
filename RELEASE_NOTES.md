@@ -1,20 +1,18 @@
-This version has a new layout: everything is on one page, and a filter and a monitor can't be mixed up any more.
+You can change every filter now, also the ones that come with ScreenLUT.
 
 ## What is new
 
 | Before | Now |
 |---|---|
-| Five tabs, and "All in one" was the last one | One page with three columns: **Filters**, **Filter settings** and **Monitor settings** |
-| Brightness and contrast were in two places, and nothing said which was which | **Filter settings** change the colours of the filter. **Monitor settings** are inside the screen itself, like its own buttons |
-| A saved filter showed all sliders at 0, and later changes only went into the profile | Click a filter, and its own settings open next to it. **Save filter** keeps them, and every profile with that filter gets them too |
-| A filter of the app could be changed, but the change belonged to nothing | It is locked and says so. **Make my own version** gives you a copy where you can change everything |
-| No way to begin with nothing | **New filter** begins with the normal picture |
-| Clicking another filter lost your changes | ScreenLUT asks whether to save them |
-| A menu called "More" | **Rename** and **Delete** are next to the profile. The profile for the start is under **Settings** |
+| Filters of the app were locked | Light, colour, wheels, single colours and effects work on top of every filter. At 0 a filter looks as it was made |
+| You had to make your own version first | Just move a slider. **Save as my filter** keeps your version under **My filters**, and the original stays as it is |
+| Changes on top of a filter of the app could get lost | ScreenLUT asks before, and saving a profile saves them as your filter too |
+| An exported filter named the "Subham's Fav" below it | The file holds only your own settings. Filters made from scratch are exported completely |
+| The "Subham's Fav" filters were readable inside the program | They are encrypted, each one separately, with a new key for every version |
 
-The HDR switch is in **Monitor settings**. Another filter for HDR moved to **Settings**.
+Encryption makes copying these filters hard, not impossible: the program has to open them to use them.
 
-**Your profiles look the same as before.** Changes that were only inside a profile become a filter under **My filters**, with the name of that profile. Your old settings are kept once in `settings-before-0.4.json`.
+**Your filters and profiles stay as they are.**
 
 **Please switch HDR inside ScreenLUT** while a filter is on. With the Windows settings or `Win+Alt+B`, turn the filter off first.
 

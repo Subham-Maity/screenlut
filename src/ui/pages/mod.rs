@@ -51,7 +51,7 @@ pub const GUIDE: &[(&str, &str)] = &[
     ),
     (
         "Your own filters",
-        "Click a filter, and its settings open next to it. The filters of the app can't be changed: click Make my own version, or New filter to begin with the normal picture. Your own filters keep their settings. Save filter stores them, and every profile with that filter gets them too.",
+        "Click a filter, and its settings open next to it. You can change everything on top of a filter of the app: Save as my filter keeps your version, and the original stays. New filter begins with the normal picture. Your own filters keep their settings. Save filter stores them, and every profile with that filter gets them too.",
     ),
     (
         "Profiles",
