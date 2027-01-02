@@ -1,27 +1,34 @@
-Everything is on one page now, you can save whole setups as profiles, and 32 new filters are included.
+This version fixes the flickering filter and the screens after sleep, and puts the window in a clear order. Updates now work inside the app.
+
+## What was fixed
+
+| Problem | Cause | Now |
+|---|---|---|
+| The filter went away for a moment and came back | Black bars and dark scenes looked like protected video, so ScreenLUT hid the filter for a moment to check | Black bars are recognised. The filter stays on over video players, and the check in browsers is rare |
+| The filter started again when you picked a profile or plugged in a device | Every change restarted it | A running filter only changes its colours |
+| A screen could stay black after the display was turned off or after sleep | The exact cause is not proven. ScreenLUT put the filter on and asked the monitors many questions in the moment they woke up | It leaves the screens alone while they are off and until a few seconds after they wake up |
+| "Your monitor settings were not put back last time" at every start | One HDR value can't be written while HDR is off | It is only offered when it can be put back |
+| Slow laptops without a graphics card | One quality for all PCs | New **Light** quality, chosen by itself |
+| **Basic** tinted screens that should have no filter | It always covers all screens | It stays off when no screen should have a filter |
 
 ## What is new
 
-**One page with tabs**
-- Filter, Monitors and Auto mode are tabs of one page, and **All in one** shows the three side by side
-- Notes on every tab and every setting say what it changes
+**A clear order**
+- Screen cards at the top: all screens, or only one. You always see which one you change
+- Four steps below: **1. Filter**, **2. Fine-tune**, **3. Screen**, **4. HDR**, and **All in one** for the most used settings
 
 **Profiles**
-- Save the filter, the settings of each monitor and auto mode under one name, for example for a film
-- Choose a default profile that ScreenLUT starts with
-- Change between profiles in the list, in the tray menu, or with `Ctrl+Alt+P`
-- Give each monitor its own look, or filter only one of them
+- **Monitor default** is always there: no filter, and every monitor with its own settings
+- **Use a profile here** puts a profile on one screen only
+- **Reset everything** is always at the top, **Reset this screen** is next to the chosen screen, and **Bring it back** undoes a reset
 
-**32 new filters**
-- Developer Subham's favourites: "Subham's Fav 1" to "Subham's Fav 32"
-- Use them, change them, and save your version in a profile. The originals can't be exported
+**Updates in the app**
+- **Settings**, **Check now**, then **Install and restart**
+- A daily check is possible. It is off until you turn it on
 
-**Colour grading**
-- Colour wheels for shadows, midtones, highlights and the whole picture
-- Shade, strength and light of six single colours
-- A live preview of before and after: on a sample, on your own picture, or on what a monitor shows right now
+## How to update
 
-Your settings and filters from 0.1.0 stay. To update, choose **Exit** in the tray menu of ScreenLUT, then run the new installer.
+From 0.2.0 or 0.1.0, one last time by hand: choose **Exit** in the tray menu of ScreenLUT, then run the new installer. Your settings, profiles and filters stay. Later versions can be installed inside the app.
 
 ## Download
 
@@ -43,5 +50,6 @@ Get-FileHash .\ScreenLUT-windows-x64.msi
 
 - Turn the filter off in online games with anti-cheat.
 - Protected video, such as in many streaming apps, can't be filtered. ScreenLUT steps aside there.
+- If a screen stays black, press `Ctrl+Alt+Shift+Backspace`, then `Win+Ctrl+Shift+B`, and please [tell us](https://github.com/Subham-Maity/screenlut/issues).
 - Monitor settings need DDC/CI. Many TVs, docks and adapters don't pass it on.
-- Tested on one Windows 11 PC with an NVIDIA card, an Acer and a BenQ monitor. Not tested yet: AMD and Intel graphics, laptops with two graphics cards, and Windows 10. Please [report](https://github.com/Subham-Maity/screenlut/issues) what you see.
+- Tested on one Windows 11 PC with an NVIDIA card, an Acer and a BenQ monitor. Not tested yet: **Light** on a laptop without a graphics card, AMD and Intel graphics, and Windows 10.
