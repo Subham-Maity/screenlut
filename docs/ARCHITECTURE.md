@@ -28,10 +28,12 @@ There are three qualities:
 ## Safety
 
 - The filter reports every 150 ms. After 2 seconds of silence `core` ends it, and the normal picture is back.
+- When the size, place or HDR state of a display changes, the filter on it is taken away at once and made again after 1.5 quiet seconds. A capture that ends right after it was opened is not opened again and again.
+- The first picture after opening a capture is empty and never shown. If the capture stays completely black, it is compared with the screen, and opened again when only the capture is black (`src/filter/blind.rs`).
 - If the graphics driver resets, the filter is started again once and then stays off.
 - If too many pictures come late, clarity is left out, then the quality goes down to Light and at last to Basic.
 - A large black area in the capture can mean protected video. Films have black bars and dark scenes too, so the overlay only hides for a look when the area stands still for a while, at most a few times, and never over a known video player.
-- While the screens are off, asleep or being changed, there is no filter and no monitor is asked for anything. The filter returns 4 seconds after the screens are on, the monitors 5 seconds later (`src/core/power.rs`).
+- While the screens are off, asleep or being changed, there is no filter and no monitor is asked for anything. The filter returns 4 seconds after the screens are on, the monitors 5 seconds later (`src/core/power.rs`). A switch of HDR counts as such a change: the filter goes first, then HDR is switched.
 - The panic hotkey is handled by `core`. It doesn't wait for the filter, the window or a monitor.
 
 ## Monitors
