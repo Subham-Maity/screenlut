@@ -56,6 +56,7 @@ pub struct Renderer {
     triangle: ID3D11VertexShader,
     sdr: ID3D11PixelShader,
     hdr: ID3D11PixelShader,
+    simple: ID3D11PixelShader,
     shrink: ID3D11PixelShader,
     blur: ID3D11PixelShader,
     probe: ID3D11PixelShader,
@@ -65,7 +66,8 @@ pub struct Renderer {
     table: Option<ID3D11ShaderResourceView>,
     soft: Option<[Layer; 2]>,
     look: [f32; 4],
-    pub lighter: bool,
+    /// The same colours with less work: no clarity, no grain, and a simpler way to read the table
+    pub light: bool,
 }
 
 impl Renderer {
@@ -113,6 +115,7 @@ impl Renderer {
             triangle: made(triangle)?,
             sdr: pixel(shader!("ps_sdr"))?,
             hdr: pixel(shader!("ps_hdr"))?,
+            simple: pixel(shader!("ps_simple"))?,
             shrink: pixel(shader!("ps_shrink"))?,
             blur: pixel(shader!("ps_blur"))?,
             probe: pixel(shader!("ps_probe"))?,
@@ -121,7 +124,7 @@ impl Renderer {
             table: None,
             soft: None,
             look: [0.0; 4],
-            lighter: false,
+            light: false,
             gpu,
         };
         unsafe {
@@ -169,9 +172,8 @@ impl Renderer {
         Ok(())
     }
 
-    /// True while something is drawn that an older computer could do without.
-    pub fn uses_clarity(&self) -> bool {
-        self.look[1] != 0.0 && !self.lighter
+    fn uses_clarity(&self) -> bool {
+        self.look[1] != 0.0 && !self.light
     }
 
     /// Draws `picture` into `target`. `number` makes the grain different in every picture.
@@ -182,10 +184,13 @@ impl Renderer {
         scene: &Scene,
         number: u64,
     ) -> Result<()> {
-        let [strength, clarity, vignette, grain] = self.look;
+        let [strength, mut clarity, vignette, mut grain] = self.look;
+        if self.light {
+            (clarity, grain) = (0.0, 0.0);
+        }
         let mut params = Params {
             strength,
-            clarity: if self.lighter { 0.0 } else { clarity },
+            clarity,
             vignette,
             grain,
             seed: (number % 97) as f32 * 0.0137,
@@ -205,6 +210,8 @@ impl Renderer {
         }
         let shader = if scene.anchor > 0.0 {
             &self.hdr
+        } else if self.light {
+            &self.simple
         } else {
             &self.sdr
         };

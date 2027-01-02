@@ -124,7 +124,8 @@ impl Keeper {
                 if c.GetData(&self.any, Some(to), 4, 0).is_err() {
                     break;
                 }
-                std::thread::yield_now();
+                // Asking without a pause would keep a whole core of the processor busy
+                std::thread::sleep(Duration::from_micros(300));
             }
         }
         answer != 0
