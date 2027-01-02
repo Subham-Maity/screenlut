@@ -19,14 +19,19 @@ They talk in JSON lines over the input and output of the child process. If `core
 
 Each monitor has its own thread and its own Direct3D device. On laptops with two graphics cards it is the card that the monitor is connected to.
 
-The **basic look** uses the colour matrix of the Windows magnifier instead.
+There are three qualities:
+
+- **Full** is the one above.
+- **Light** uses a simple shader without clarity and grain, and waits a moment between pictures. It is chosen when the graphics share their memory with the processor.
+- **Basic** uses the colour matrix of the Windows magnifier. It captures nothing and is the same on every monitor.
 
 ## Safety
 
-- The filter reports every 150 ms. After 600 ms of silence `core` ends it, and the normal picture is back.
+- The filter reports every 150 ms. After 2 seconds of silence `core` ends it, and the normal picture is back.
 - If the graphics driver resets, the filter is started again once and then stays off.
-- If too many pictures come late for 2 seconds, clarity is left out. If that isn't enough, the filter turns itself off and offers the basic look.
-- A picture that is black in the capture means protected video. The overlay hides itself and looks again now and then.
+- If too many pictures come late, clarity is left out, then the quality goes down to Light and at last to Basic.
+- A large black area in the capture can mean protected video. Films have black bars and dark scenes too, so the overlay only hides for a look when the area stands still for a while, at most a few times, and never over a known video player.
+- While the screens are off, asleep or being changed, there is no filter and no monitor is asked for anything. The filter returns 4 seconds after the screens are on, the monitors 5 seconds later (`src/core/power.rs`).
 - The panic hotkey is handled by `core`. It doesn't wait for the filter, the window or a monitor.
 
 ## Monitors
@@ -43,17 +48,22 @@ One setting can move others. Low blue light, for example, also changes the colou
 
 ## Profiles
 
-A profile holds the look, the looks of single monitors, auto mode and the monitor values. It is a copy, so changes in the window stay apart until they are saved. Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
+A profile holds the look, the looks of single monitors, the look for HDR and the monitor values. "Monitor default" is built in and empty. It is a copy, so changes in the window stay apart until they are saved. Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
+
+## Updates
+
+`src/update.rs` reads the newest release from the GitHub API, loads the file that fits the installation, and compares it with `SHA256SUMS.txt`. Then a copy of the program waits until the old one has ended, runs the installer or replaces the file, and starts the new one. Without a click or the daily check nothing goes online.
 
 ## Folders
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | Tray, hotkeys, watchdog, auto mode |
+| `src/core` | Tray, hotkeys, watchdog, sleep and wake |
 | `src/filter` | Capture, shaders, overlay, protected video, timing |
 | `src/display` | HDR, DDC/CI, laptop screen, restore |
 | `src/color` | Tables, filter recipes, changes, colour wheels, previews |
-| `src/profile.rs` | Profiles: filter, monitors and auto mode together |
+| `src/profile.rs` | Profiles: filter and monitors together |
+| `src/update.rs`, `src/net.rs` | Updates from GitHub |
 | `src/presets` | Starter filters, own presets, import and export |
 | `src/ui` | The window |
 | `src/shaders` | HLSL |

@@ -21,13 +21,13 @@ New-Item -ItemType Directory -Force $temp | Out-Null
 $env:SCREENLUT_HOME = $temp
 
 $shots = @(
-    @("filters", "filters", ""), @("wheels", "filters", "SCREENLUT_DEMO_PART=wheels"),
-    @("light-and-colour", "filters", "SCREENLUT_DEMO_PART=light"),
-    @("single-colours", "filters", "SCREENLUT_DEMO_PART=single"),
-    @("monitors", "monitors", ""), @("auto", "auto", "SCREENLUT_DEMO_AUTO=1"),
-    @("all", "all", "SCREENLUT_DEMO_AUTO=1"), @("hotkeys", "hotkeys", ""), @("check", "check", ""),
-    @("app", "app", ""), @("light", "filters", "SCREENLUT_DEMO_LIGHT=1"),
-    @("welcome", "filters", "SCREENLUT_DEMO_WELCOME=1")
+    @("filters", "filters", ""), @("one-screen", "filters", "SCREENLUT_DEMO_ONE=1"),
+    @("fine-tune", "tune", ""), @("wheels", "tune", "SCREENLUT_DEMO_PART=wheels"),
+    @("single-colours", "tune", "SCREENLUT_DEMO_PART=single"),
+    @("screens", "monitors", "SCREENLUT_DEMO_ONE=1"), @("hdr", "auto", "SCREENLUT_DEMO_AUTO=1"),
+    @("all", "all", ""), @("monitor-default", "filters", "SCREENLUT_DEMO_PLAIN=1"),
+    @("settings", "app", ""), @("check", "check", ""),
+    @("light", "filters", "SCREENLUT_DEMO_LIGHT=1"), @("welcome", "filters", "SCREENLUT_DEMO_WELCOME=1")
 )
 foreach ($shot in $shots) {
     $name, $page, $switch = $shot

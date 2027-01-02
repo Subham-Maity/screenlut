@@ -20,7 +20,7 @@ Runs on Windows 10 and 11. No account, no subscription, no admin rights.
 [**Good to know**](#good-to-know) ·
 [**FAQ**](#faq)
 
-<img src="assets/screenshots/filters.png" alt="My setup: profiles at the left, ready filters in the middle, and a live preview of before and after at the right" width="880" />
+<img src="assets/screenshots/filters.png" alt="Profiles at the left, screens and ready filters in the middle, and a preview of before and after at the right" width="880" />
 
 </div>
 
@@ -47,13 +47,14 @@ It also talks to the monitor itself. Brightness, contrast, gamma, colours, black
 | You | ScreenLUT |
 |---|---|
 | click a filter | changes all screens at once, and mouse and keyboard work as before |
-| click a profile, or press `Ctrl+Alt+P` | brings back its filter, monitor settings and auto mode together |
+| click a profile, or press `Ctrl+Alt+P` | brings back its filter and its monitor settings together |
 | press `Ctrl+Alt+F` | turns the filter on or off |
 | press `Ctrl+Alt+Shift+Backspace` | removes the filter and puts your monitor settings back |
-| switch HDR on | uses the filter and monitor values you chose for HDR, if auto mode is on |
+| switch HDR on | uses the filter and monitor values you chose for HDR, if you set some |
 | play protected video, such as many streaming apps | steps aside, so that you see the normal picture |
 | start a program from your pause list | takes the filter away until you leave it |
-| have a PC that is too slow for it | turns the filter off and offers a lighter one |
+| let the screens turn off, or the PC sleep | takes the filter away, and brings it back a few seconds after the screens are on again |
+| have a PC without a graphics card of its own | uses a lighter quality by itself |
 
 ## Download
 
@@ -70,8 +71,8 @@ Windows may warn you the first time, because the files are not signed. Click **M
 ## Quick start
 
 1. **Install and open it.** The window opens, and a small icon appears in the tray.
-2. **Pick a filter** in the **Filter** tab. The screen changes at once, and the preview shows before and after.
-3. **Make it yours** with the other steps and tabs. Every setting says what it does.
+2. **Choose a screen** at the top, or all of them.
+3. **Pick a filter.** The screen changes at once, and the preview shows before and after. Steps 2 to 4 are for your own touch.
 4. **Save it as a profile** with a name, for example of the film. **Make default** starts the app with it.
 5. **Close the window.** The filter stays on, and the app keeps working in the tray.
 
@@ -79,21 +80,23 @@ Lost? `Ctrl+Alt+Shift+Backspace` always brings the normal picture back.
 
 ## Features
 
-### One page for everything
+### One clear order, from top to bottom
 
-- **Four tabs:** **Filter**, **Monitors**, **Auto mode**, and **All in one** with the three side by side.
-- **Notes everywhere:** each tab and each setting tells you what it changes.
+- **First the screen:** a card for each connected monitor, and one for all of them. The chosen one is marked, so you always know what you change.
+- **Then four steps:** **1. Filter**, **2. Fine-tune**, **3. Screen** and **4. HDR**. Step 1 is enough for most films.
+- **All in one:** the most used settings of all steps next to each other.
+- **Reset everything** is always at the top, and **Bring it back** undoes it.
 
 <div align="center">
-<img src="assets/screenshots/all.png" alt="All in one: filter, monitors and auto mode side by side" width="760" />
+<img src="assets/screenshots/one-screen.png" alt="Changing only the second screen, with its own filter" width="760" />
 </div>
 
 ### A profile for every film
 
-- **Holds everything:** the filter with your changes, the settings of each monitor, and auto mode.
-- **Per monitor:** the same look everywhere, a different one on each screen, or only one screen.
-- **A default:** the profile that ScreenLUT starts with.
-- **Quick to change:** from the list, the tray menu, or with `Ctrl+Alt+P`.
+- **Holds everything:** the filter with your changes, the settings of each screen, and the look for HDR.
+- **Monitor default** is always there: no filter, and every monitor with its own settings.
+- **On one screen only:** choose a screen, then **Use a profile here**.
+- **Quick to change:** from the list, the tray menu, or with `Ctrl+Alt+P`. One profile can be the default at the start.
 
 Profiles never switch HDR or change the volume.
 
@@ -123,30 +126,43 @@ Profiles never switch HDR or change the volume.
 - **Fine settings:** black level of each colour, and strength and shade of six colours one by one.
 - **Screen:** the volume of the monitor.
 - **More on Acer monitors:** black boost, low blue light, Over Drive, colour temperature, picture modes and the refresh rate display.
-- **All monitors at once:** each one has its own card. Laptop screens get their brightness slider too.
+- **One monitor or all:** choose it at the top. Laptop screens get their brightness slider too.
 
 The app asks each monitor what it supports and shows only that.
 
 <div align="center">
-<img src="assets/screenshots/monitors.png" alt="Monitors tab with HDR, picture and colour settings for each monitor" width="760" />
+<img src="assets/screenshots/screens.png" alt="Picture and colour settings inside one monitor" width="760" />
 </div>
 
 ### HDR without the menus
 
 - **One switch per monitor,** and a slider for how bright normal programs are while HDR is on.
 - **The same filters in HDR:** highlights keep their brightness.
-- **Auto mode:** one look and one set of monitor values for SDR, another one for HDR.
+- **Another look for HDR:** one look and one set of monitor values for SDR, another one for HDR.
 
 <div align="center">
-<img src="assets/screenshots/auto.png" alt="Auto mode with one look for SDR and one for HDR" width="760" />
+<img src="assets/screenshots/hdr.png" alt="One look for SDR and another one for HDR" width="760" />
 </div>
 
 ### Made to get out of the way
 
 - **Panic hotkey:** works even when the filter or the window hangs.
-- **A watchdog:** if the filter stops responding, it is removed in under a second.
+- **A watchdog:** if the filter stops responding, it is removed after about two seconds.
 - **Old values first:** each monitor setting is saved before ScreenLUT changes it for the first time. After a crash, the next start offers to put them back.
 - **Nothing left behind:** uninstalling puts your monitor settings back.
+
+### Runs on small laptops too
+
+- **Full** has every effect and the shortest delay.
+- **Light** has the same colours with much less work, for PCs whose graphics are part of the processor. Clarity and film grain are left out.
+- **Basic** costs nearly nothing and only tints the picture, the same on all screens.
+- **Automatic** picks between them. You can change it under **Settings**.
+
+### Updates inside the app
+
+- **Check now** under **Settings** looks for a new version, and **Install and restart** does the rest.
+- **Only when you want it:** a daily look for updates is there too, and off until you turn it on.
+- **Checked first:** a download is compared with its checksum before it is used.
 
 ### Shows what works on your PC
 
@@ -158,13 +174,13 @@ The app asks each monitor what it supports and shows only that.
 
 ## Screenshots
 
-| Light and colour | Single colours |
+| All in one | Single colours |
 |---|---|
-| <img src="assets/screenshots/light-and-colour.png" alt="Sliders for light and colour" /> | <img src="assets/screenshots/single-colours.png" alt="Shade, strength and light of single colours" /> |
-| **Hotkeys** | **App settings** |
-| <img src="assets/screenshots/hotkeys.png" alt="Hotkeys page" /> | <img src="assets/screenshots/app.png" alt="App settings: start with Windows, updates and more" /> |
+| <img src="assets/screenshots/all.png" alt="The most used settings of all steps side by side" /> | <img src="assets/screenshots/single-colours.png" alt="Shade, strength and light of single colours" /> |
+| **Fine-tune** | **Settings** |
+| <img src="assets/screenshots/fine-tune.png" alt="Sliders for light and colour" /> | <img src="assets/screenshots/settings.png" alt="Settings: start with Windows, quality, updates and more" /> |
 | **Light theme** | **First start** |
-| <img src="assets/screenshots/light.png" alt="Filter tab in the light theme" /> | <img src="assets/screenshots/welcome.png" alt="Welcome window of the first start" /> |
+| <img src="assets/screenshots/light.png" alt="Filters in the light theme" /> | <img src="assets/screenshots/welcome.png" alt="Welcome window of the first start" /> |
 
 <sub>Screenshots show sample data.</sub>
 
@@ -211,19 +227,31 @@ Many monitors lock settings in HDR or in some picture modes. Switch to the **Use
 <details>
 <summary><strong>How do I get my old monitor settings back?</strong></summary>
 
-Press `Ctrl+Alt+Shift+Backspace`, or click **Reset everything** in **My setup**. Give the monitor a few seconds.
+Press `Ctrl+Alt+Shift+Backspace`, or click **Reset everything** at the top of the window. Give the monitor a few seconds.
 </details>
 
 <details>
 <summary><strong>Does it need a strong graphics card?</strong></summary>
 
-No, but the card has to work for every new picture. If it can't keep up, ScreenLUT turns the filter off and offers the **basic look**, which costs nearly nothing and has fewer effects.
+No. PCs without a graphics card of their own get the **Light** quality, and if even that is too slow, ScreenLUT goes to **Basic** by itself. You can choose under **Settings**, **Quality**.
+</details>
+
+<details>
+<summary><strong>A monitor stays black after sleep. What can I do?</strong></summary>
+
+Press `Ctrl+Alt+Shift+Backspace` first. If it is still black, press `Win+Ctrl+Shift+B`, which restarts the graphics driver of Windows. Turning the monitor off and on helps too. Since version 0.3.0 ScreenLUT leaves the screens alone while they turn off and wake up. If it still happens, please [open an issue](https://github.com/Subham-Maity/screenlut/issues).
+</details>
+
+<details>
+<summary><strong>How do I update?</strong></summary>
+
+From version 0.3.0 on: **Settings**, **Check now**, **Install and restart**. From an older version: choose **Exit** in the tray menu, then run the new installer once. Your settings, profiles and filters stay.
 </details>
 
 <details>
 <summary><strong>Does it send my data anywhere?</strong></summary>
 
-No. There is no telemetry. It only contacts GitHub when you ask it to look for an update.
+No. There is no telemetry. It only contacts GitHub to look for an update, when you click or after you turned on the daily check.
 </details>
 
 <details>
