@@ -20,7 +20,7 @@ Runs on Windows 10 and 11. No account, no subscription, no admin rights.
 [**Good to know**](#good-to-know) ·
 [**FAQ**](#faq)
 
-<img src="assets/screenshots/filters.png" alt="Filters page: a picture without and with the filter, and sliders for light, colour and detail" width="880" />
+<img src="assets/screenshots/filters.png" alt="My setup: profiles at the left, ready filters in the middle, and a live preview of before and after at the right" width="880" />
 
 </div>
 
@@ -33,6 +33,8 @@ It also talks to the monitor itself. Brightness, contrast, gamma, colours, black
 **Use it to:**
 
 - Give a flat-looking film more depth, warmth or contrast with one click
+- Save a whole setup for a film or a series as a **profile**, and bring it back with one click
+- Grade colours like an editor, with wheels for shadows, midtones and highlights
 - Watch at night with softer light and darker corners
 - Use your own `.cube` LUTs on everything you watch
 - Change brightness, gamma or low blue light of all monitors from one place
@@ -45,6 +47,7 @@ It also talks to the monitor itself. Brightness, contrast, gamma, colours, black
 | You | ScreenLUT |
 |---|---|
 | click a filter | changes all screens at once, and mouse and keyboard work as before |
+| click a profile, or press `Ctrl+Alt+P` | brings back its filter, monitor settings and auto mode together |
 | press `Ctrl+Alt+F` | turns the filter on or off |
 | press `Ctrl+Alt+Shift+Backspace` | removes the filter and puts your monitor settings back |
 | switch HDR on | uses the filter and monitor values you chose for HDR, if auto mode is on |
@@ -67,24 +70,50 @@ Windows may warn you the first time, because the files are not signed. Click **M
 ## Quick start
 
 1. **Install and open it.** The window opens, and a small icon appears in the tray.
-2. **Pick a filter** on the **Filters** page. The screen changes at once.
-3. **Set the strength**, and move any other slider you like.
-4. **Close the window.** The filter stays on, and the app keeps working in the tray.
+2. **Pick a filter** in the **Filter** tab. The screen changes at once, and the preview shows before and after.
+3. **Make it yours** with the other steps and tabs. Every setting says what it does.
+4. **Save it as a profile** with a name, for example of the film. **Make default** starts the app with it.
+5. **Close the window.** The filter stays on, and the app keeps working in the tray.
 
 Lost? `Ctrl+Alt+Shift+Backspace` always brings the normal picture back.
 
 ## Features
 
-### A filter for every mood
+### One page for everything
 
-- **Eight starter filters:** Teal and Amber, Warm Evening, Cool Night, Soft Fade, Deep Contrast, Fresh Day, Pale Steel, and Black and White.
-- **Seventeen sliders on top:** strength, brightness, contrast, gamma, highlights, shadows, white level, black level, saturation, warmth, tint, red, green, blue, clarity, dark corners and film grain.
-- **Your own presets:** save a look with a name, and export or import it as a file.
-- **Your own LUTs:** import `.cube` files from your editing program.
-- **Before and after:** compare both halves of the screen live.
+- **Four tabs:** **Filter**, **Monitors**, **Auto mode**, and **All in one** with the three side by side.
+- **Notes everywhere:** each tab and each setting tells you what it changes.
 
 <div align="center">
-<img src="assets/screenshots/home.png" alt="Home page: the filter that is on, its strength, and the favourites" width="760" />
+<img src="assets/screenshots/all.png" alt="All in one: filter, monitors and auto mode side by side" width="760" />
+</div>
+
+### A profile for every film
+
+- **Holds everything:** the filter with your changes, the settings of each monitor, and auto mode.
+- **Per monitor:** the same look everywhere, a different one on each screen, or only one screen.
+- **A default:** the profile that ScreenLUT starts with.
+- **Quick to change:** from the list, the tray menu, or with `Ctrl+Alt+P`.
+
+Profiles never switch HDR or change the volume.
+
+### A filter for every mood
+
+- **32 favourites of the developer** in the downloads of this page: "Subham's Fav 1" to "Subham's Fav 32". Use them, change them, and save your version.
+- **Eight starter filters:** Teal and Amber, Warm Evening, Cool Night, Soft Fade, Deep Contrast, Fresh Day, Pale Steel, and Black and White.
+- **Your own filters:** save a look with a name, and export or import it as a file.
+- **Your own LUTs:** import `.cube` files from your editing program.
+
+### Colour grading as in film editing
+
+- **Colour wheels** for shadows, midtones, highlights and the whole picture.
+- **Light and colour:** brightness, contrast, gamma, highlights, shadows, white and black level, saturation, warmth, tint, red, green and blue.
+- **Single colours:** change shade, strength and light of six colours one by one.
+- **Effects:** clarity, dark corners and film grain.
+- **Live preview:** before and after on a sample, on your own picture, or on what a monitor shows right now.
+
+<div align="center">
+<img src="assets/screenshots/wheels.png" alt="Colour wheels for shadows, midtones, highlights and the whole picture" width="760" />
 </div>
 
 ### Every setting your monitor gives away
@@ -99,7 +128,7 @@ Lost? `Ctrl+Alt+Shift+Backspace` always brings the normal picture back.
 The app asks each monitor what it supports and shows only that.
 
 <div align="center">
-<img src="assets/screenshots/monitors.png" alt="Monitors page with HDR, picture and colour settings for each monitor" width="760" />
+<img src="assets/screenshots/monitors.png" alt="Monitors tab with HDR, picture and colour settings for each monitor" width="760" />
 </div>
 
 ### HDR without the menus
@@ -129,11 +158,13 @@ The app asks each monitor what it supports and shows only that.
 
 ## Screenshots
 
-| Hotkeys | App and updates |
+| Light and colour | Single colours |
 |---|---|
-| <img src="assets/screenshots/hotkeys.png" alt="Hotkeys page" /> | <img src="assets/screenshots/app.png" alt="App page: start with Windows, updates and reset" /> |
+| <img src="assets/screenshots/light-and-colour.png" alt="Sliders for light and colour" /> | <img src="assets/screenshots/single-colours.png" alt="Shade, strength and light of single colours" /> |
+| **Hotkeys** | **App settings** |
+| <img src="assets/screenshots/hotkeys.png" alt="Hotkeys page" /> | <img src="assets/screenshots/app.png" alt="App settings: start with Windows, updates and more" /> |
 | **Light theme** | **First start** |
-| <img src="assets/screenshots/light.png" alt="Filters page in the light theme" /> | <img src="assets/screenshots/welcome.png" alt="Welcome window of the first start" /> |
+| <img src="assets/screenshots/light.png" alt="Filter tab in the light theme" /> | <img src="assets/screenshots/welcome.png" alt="Welcome window of the first start" /> |
 
 <sub>Screenshots show sample data.</sub>
 
@@ -180,7 +211,7 @@ Many monitors lock settings in HDR or in some picture modes. Switch to the **Use
 <details>
 <summary><strong>How do I get my old monitor settings back?</strong></summary>
 
-Press `Ctrl+Alt+Shift+Backspace`, or click **Reset everything** on the **Home** page. Give the monitor a few seconds.
+Press `Ctrl+Alt+Shift+Backspace`, or click **Reset everything** in **My setup**. Give the monitor a few seconds.
 </details>
 
 <details>
@@ -193,6 +224,12 @@ No, but the card has to work for every new picture. If it can't keep up, ScreenL
 <summary><strong>Does it send my data anywhere?</strong></summary>
 
 No. There is no telemetry. It only contacts GitHub when you ask it to look for an update.
+</details>
+
+<details>
+<summary><strong>Why can't I export "Subham's Fav" filters?</strong></summary>
+
+They are the developer's own work and come with the app, so there is no export button for them. You can change them and save the result in a profile. They are not in this repository, so a version you build yourself has only the starter filters.
 </details>
 
 <details>
@@ -219,3 +256,5 @@ ScreenLUT is written in Rust with [egui](https://github.com/emilk/egui) and Dire
 ## License
 
 [MIT](LICENSE) © [Subham Maity](https://github.com/Subham-Maity)
+
+The "Subham's Fav" filters in the downloads are not part of this repository and not under the MIT License.
