@@ -16,7 +16,7 @@ const ROWS: [(Action, &str, &str); 4] = [
     (
         Action::Profile,
         "Next profile",
-        "Changes the filter, the monitors and auto mode together.",
+        "Changes the filter and the screen settings together.",
     ),
     (
         Action::Panic,

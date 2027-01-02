@@ -9,6 +9,7 @@ use super::targets::Target;
 use super::wire::{answers, read, read_twice, write, Handles, PAUSE};
 use super::{laptop, Control, Feature};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ pub enum Job {
     Restore(Vec<(Feature, i32)>),
     /// Everything a profile wants
     Apply(Vec<(Feature, i32)>),
+    /// Windows gave the display another name
+    Moved(Target),
 }
 
 pub enum Answer {
@@ -36,10 +39,18 @@ const QUIET: Duration = Duration::from_millis(300);
 const PATIENCE: Duration = Duration::from_secs(20);
 
 /// One of these runs per monitor, because each answer takes a while and some never come.
-pub fn run(target: Target, store: Arc<Mutex<Store>>, jobs: Receiver<Job>, tell: impl Fn(Answer)) {
+/// While `hold` is set, the screens are off or waking up and nothing is sent to them.
+pub fn run(
+    target: Target,
+    store: Arc<Mutex<Store>>,
+    hold: Arc<AtomicBool>,
+    jobs: Receiver<Job>,
+    tell: impl Fn(Answer),
+) {
     let mut line = Line {
         target,
         store,
+        hold,
         tell,
         known: BTreeMap::new(),
     };
@@ -52,6 +63,7 @@ pub fn run(target: Target, store: Arc<Mutex<Store>>, jobs: Receiver<Job>, tell: 
         };
         match job {
             Ok(Job::Read) => line.read_all(),
+            Ok(Job::Moved(target)) => line.target = target,
             Ok(Job::Set(feature, value)) => {
                 waiting.insert(feature, value);
             }
@@ -76,12 +88,37 @@ pub fn run(target: Target, store: Arc<Mutex<Store>>, jobs: Receiver<Job>, tell: 
 struct Line<T: Fn(Answer)> {
     target: Target,
     store: Arc<Mutex<Store>>,
+    hold: Arc<AtomicBool>,
     tell: T,
     known: BTreeMap<Feature, Control>,
 }
 
 impl<T: Fn(Answer)> Line<T> {
+    /// Waits until the screens are really there.
+    fn rest(&self) {
+        while self.hold.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    }
+
     fn read_all(&mut self) {
+        let found = loop {
+            self.rest();
+            if let Some(found) = self.read_once() {
+                break found;
+            }
+        };
+        if found.is_empty() && !self.known.is_empty() {
+            // It did answer before, so it is only silent for now
+            (self.tell)(Answer::Problem(self.silent()));
+        } else {
+            self.known = found;
+        }
+        (self.tell)(Answer::Controls(self.known.clone()));
+    }
+
+    /// `None` when the screens went off in the middle of it.
+    fn read_once(&self) -> Option<BTreeMap<Feature, Control>> {
         let mut found = BTreeMap::new();
         if self.target.laptop {
             if let Some(value) = laptop::brightness() {
@@ -98,6 +135,10 @@ impl<T: Fn(Answer)> Line<T> {
                 if let Some(monitor) = handles.only().filter(|m| answers(m)) {
                     found = self.ask_everything(&monitor);
                 }
+                if self.hold.load(Relaxed) {
+                    self.store.lock().unwrap().stop_reading(&self.target.key);
+                    return None;
+                }
             } else {
                 (self.tell)(Answer::Problem(format!(
                     "{} was not read, because nothing can be saved on this PC right now.",
@@ -113,13 +154,7 @@ impl<T: Fn(Answer)> Line<T> {
         if found.contains_key(&Feature::Mode) {
             found.remove(&Feature::StandardMode);
         }
-        if found.is_empty() && !self.known.is_empty() {
-            // It did answer before, so it is only silent for now
-            (self.tell)(Answer::Problem(self.silent()));
-        } else {
-            self.known = found;
-        }
-        (self.tell)(Answer::Controls(self.known.clone()));
+        Some(found)
     }
 
     fn silent(&self) -> String {
@@ -131,6 +166,7 @@ impl<T: Fn(Answer)> Line<T> {
         if self.target.laptop {
             return true;
         }
+        self.rest();
         let start = Instant::now();
         loop {
             let handles = Handles::open(&self.target.display);
@@ -159,6 +195,9 @@ impl<T: Fn(Answer)> Line<T> {
             maker.is_none_or(|m| self.target.key.contains(&format!("DISPLAY#{m}")))
         };
         for fact in FACTS.iter().filter(|f| mine(f.maker)) {
+            if self.hold.load(Relaxed) {
+                break;
+            }
             if let Some(control) = read_twice(monitor, fact.feature) {
                 found.insert(fact.feature, control);
             }
@@ -171,6 +210,7 @@ impl<T: Fn(Answer)> Line<T> {
     }
 
     fn now(&self, feature: Feature) -> Option<i32> {
+        self.rest();
         if self.target.laptop {
             return laptop::brightness();
         }
@@ -179,6 +219,7 @@ impl<T: Fn(Answer)> Line<T> {
     }
 
     fn write(&self, feature: Feature, value: i32) -> bool {
+        self.rest();
         if self.target.laptop {
             return feature == Feature::Brightness && laptop::set_brightness(value);
         }
@@ -385,6 +426,7 @@ mod tests {
         let name = target.name.clone();
         let key = target.key.clone();
         let mut line = Line {
+            hold: Arc::default(),
             target,
             store: store.clone(),
             tell: |_| {},
@@ -425,7 +467,7 @@ mod tests {
             line.set(*feature, new);
             let got = line.now_for_sure(*feature);
             std::thread::sleep(Duration::from_secs(1));
-            let saved = store.lock().unwrap().to_restore(&key);
+            let saved = store.lock().unwrap().to_restore(&key, true);
             line.restore(&saved);
             let back = line.now_for_sure(*feature);
             println!(
@@ -453,7 +495,7 @@ mod tests {
             }
         }
         println!("  profile {some:?}");
-        let saved = store.lock().unwrap().to_restore(&key);
+        let saved = store.lock().unwrap().to_restore(&key, true);
         line.restore(&saved);
         for (feature, old) in &before {
             let now = line.known.get(feature).map(|c| c.value);

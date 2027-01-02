@@ -6,6 +6,7 @@ mod app;
 mod child;
 mod foreground;
 mod hotkeys;
+mod power;
 pub mod startup;
 mod tray;
 mod watchdog;
@@ -44,6 +45,8 @@ const SETTLE: usize = 2;
 const SAVE: usize = 3;
 const UNINSTALL: usize = 4;
 const LEAVE: usize = 5;
+const AWAKE: usize = 6;
+const CALM: usize = 7;
 
 /// What other threads report.
 pub enum Event {
@@ -91,7 +94,13 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
         }
         // Resolution, HDR, a cable: wait until it is quiet, then look again
         WM_DISPLAYCHANGE | WM_DEVICECHANGE => {
-            SetTimer(Some(window), SETTLE, 1000, None);
+            with_app(|app| app.displays_moved(message == WM_DISPLAYCHANGE));
+        }
+        WM_POWERBROADCAST => {
+            if let Some(news) = power::read(w, l) {
+                with_app(|app| app.power(news));
+            }
+            return LRESULT(1);
         }
         WM_QUERYENDSESSION => return LRESULT(1),
         WM_ENDSESSION => {
@@ -150,20 +159,22 @@ pub fn goodbye() -> i32 {
 }
 
 /// `page` opens the window there. Without `tray_only` the window opens in any case.
-pub fn run(tray_only: bool, page: Option<String>) -> i32 {
+/// `updated` says how an update went.
+pub fn run(tray_only: bool, page: Option<String>, updated: Option<String>) -> i32 {
     if hand_over(tray_only) {
         return 0;
     }
-    start(if tray_only {
-        Start::Tray
-    } else {
-        Start::Window(page)
+    start(match updated {
+        Some(how) => Start::Updated(how == "ok"),
+        None if tray_only => Start::Tray,
+        None => Start::Window(page),
     })
 }
 
 enum Start {
     Tray,
     Window(Option<String>),
+    Updated(bool),
     Goodbye,
 }
 
@@ -197,6 +208,7 @@ fn start(how: Start) -> i32 {
         )
     };
     let Ok(window) = window else { return 1 };
+    let _watch = power::Watch::new(window);
     let Ok(app) = App::new(window) else { return 1 };
     APP.set(Some(app));
     with_app(|app| {
@@ -206,8 +218,10 @@ fn start(how: Start) -> i32 {
             return;
         }
         app.start();
-        if let Start::Window(page) = how {
-            app.open_window(page);
+        match how {
+            Start::Window(page) => app.open_window(page),
+            Start::Updated(well) => app.after_update(well),
+            Start::Tray | Start::Goodbye => {}
         }
     });
 

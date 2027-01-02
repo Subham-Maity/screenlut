@@ -2,9 +2,7 @@
 //! Windows calls us from outside, so nothing is loaded into the other program.
 
 use std::cell::Cell;
-use windows::core::PWSTR;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::*;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -55,21 +53,5 @@ unsafe extern "system" fn changed(
 
 /// The file name of the program in front, such as `vlc.exe`.
 pub fn program() -> Option<String> {
-    unsafe {
-        let mut id = 0;
-        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id));
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
-        let mut path = [0u16; 1024];
-        let mut length = path.len() as u32;
-        let result = QueryFullProcessImageNameW(
-            process,
-            PROCESS_NAME_WIN32,
-            PWSTR(path.as_mut_ptr()),
-            &mut length,
-        );
-        let _ = CloseHandle(process);
-        result.ok()?;
-        let path = String::from_utf16_lossy(&path[..length as usize]);
-        path.rsplit('\\').next().map(str::to_string)
-    }
+    crate::filter::window::program_of(unsafe { GetForegroundWindow() })
 }

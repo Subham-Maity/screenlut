@@ -3,12 +3,13 @@
 use super::child::{Child, Job};
 use super::Event;
 use crate::filter::EXIT_DRIVER_RESET;
-use crate::ipc::{FromFilter, Setup, ToFilter};
+use crate::ipc::{FromFilter, Quality, Setup, ToFilter};
 use crate::state::{FilterState, Trouble};
 use std::time::{Duration, Instant};
 
-/// Without a sign of life for this long, the filter counts as frozen.
-const SILENCE: Duration = Duration::from_millis(600);
+/// Without a sign of life for this long, the filter counts as frozen. A busy PC needs some room:
+/// ending the filter too early looks like flicker.
+const SILENCE: Duration = Duration::from_millis(2000);
 const START: Duration = Duration::from_secs(8);
 /// After a second failure within this time the filter stays off.
 const MEMORY: Duration = Duration::from_secs(600);
@@ -82,7 +83,8 @@ impl Watchdog {
         if setup == self.setup {
             return false;
         }
-        if setup.basic != self.setup.basic || setup.method != self.setup.method {
+        let basic = |s: &Setup| s.quality == Quality::Basic;
+        if basic(&setup) != basic(&self.setup) || setup.method != self.setup.method {
             return true;
         }
         child.send(&ToFilter::Setup(Box::new(setup.clone())));
@@ -95,6 +97,12 @@ impl Watchdog {
         self.state = FilterState::Off;
     }
 
+    /// The screens are off. The filter is wanted, but it has nothing to do.
+    pub fn sleep(&mut self) {
+        self.end();
+        self.state = FilterState::Asleep;
+    }
+
     pub fn pause(&mut self, program: String) {
         self.end();
         self.state = FilterState::Paused(program);
@@ -102,7 +110,7 @@ impl Watchdog {
 
     fn end(&mut self) {
         if let Some(mut child) = self.child.take() {
-            if self.setup.basic {
+            if self.setup.quality == Quality::Basic {
                 // The colours of the whole screen belong to this process until it lets go of them
                 child.send(&ToFilter::Stop);
                 std::thread::spawn(move || {

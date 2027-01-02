@@ -36,6 +36,8 @@
             <Component Id="Program" Guid="B1F4B3C2-6A51-4C0E-8B5D-0E7D9B5C1F34" Win64="yes">
                 <File Id="ScreenLutExe" Name="ScreenLUT.exe" Source="$(var.SourceExe)" />
                 <RegistryValue Root="HKCU" Key="Software\ScreenLUT" Name="program" Type="integer" Value="1" KeyPath="yes" />
+                <!-- Tells the app that an update has to be an installer too -->
+                <RegistryValue Root="HKCU" Key="Software\ScreenLUT" Name="folder" Type="string" Value="[INSTALLFOLDER]" />
                 <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
                 <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
             </Component>

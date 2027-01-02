@@ -63,7 +63,8 @@ fn apply(setup: &Setup) -> Result<(), String> {
     let look = Library::load()
         .prepare(&setup.sdr)
         .ok_or("This filter can't be loaded. Pick another one.")?;
-    let matrix = basic::with_strength(&basic::fit(&look.lut), look.strength);
+    let everywhere = if setup.nowhere { 0.0 } else { look.strength };
+    let matrix = basic::with_strength(&basic::fit(&look.lut), everywhere);
     let effect = MAGCOLOREFFECT {
         transform: basic::for_windows(&matrix),
     };

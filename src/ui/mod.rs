@@ -13,7 +13,7 @@ mod update;
 mod view;
 mod wheel;
 
-use crate::ipc;
+use crate::ipc::{self, Quality};
 use crate::state::{FilterState, ToUi, Trouble};
 use eframe::egui;
 use pages::setup::{self, Tab};
@@ -21,6 +21,7 @@ use pages::Page;
 use parts::*;
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
+use update::Update;
 use view::View;
 
 pub fn run(page: Option<String>, demo: bool) -> i32 {
@@ -28,7 +29,11 @@ pub fn run(page: Option<String>, demo: bool) -> i32 {
         viewport: egui::ViewportBuilder::default()
             .with_title("ScreenLUT")
             .with_icon(icon())
-            .with_inner_size([1280.0, 820.0])
+            .with_inner_size(if demo && demo::has("NARROW") {
+                [780.0, 620.0]
+            } else {
+                [1240.0, 820.0]
+            })
             .with_min_inner_size([780.0, 520.0]),
         ..Default::default()
     };
@@ -62,6 +67,7 @@ impl Window {
         if demo {
             view.take(demo::snapshot());
             view.part = demo::part();
+            view.target = demo::has("ONE").then(|| "two".into());
         } else {
             let (send, receive) = channel();
             let ctx = cc.egui_ctx.clone();
@@ -103,7 +109,7 @@ impl Window {
         }
         if let FilterState::Stopped(trouble) = v.snap.filter.clone() {
             let (text, basic) = match &trouble {
-                Trouble::Slow => ("This PC is too slow for the full filter at this size.".to_string(), true),
+                Trouble::Slow => ("This PC is too slow for this quality.".to_string(), true),
                 Trouble::DriverReset => {
                     ("The graphics driver was reset, so the filter is off. The picture is normal again.".into(), false)
                 }
@@ -111,8 +117,8 @@ impl Window {
                 Trouble::Other(text) => (text.clone(), false),
             };
             notice(ui, &text, |ui| {
-                if basic && button(ui, "Use the basic look", Kind::Primary).clicked() {
-                    v.settings.basic = true;
+                if basic && button(ui, "Use the basic quality", Kind::Primary).clicked() {
+                    v.settings.quality = Quality::Basic;
                     v.flush();
                     v.turn(true);
                 }
@@ -146,6 +152,30 @@ impl Window {
                     |_| {},
                 );
             }
+        }
+    }
+
+    /// A new version that the daily question has found.
+    fn update_notice(&mut self, ui: &mut egui::Ui) {
+        let v = &mut self.view;
+        let (Update::Available(r) | Update::Ready(r, _) | Update::Loading(r, ..)) = &v.update
+        else {
+            return;
+        };
+        if v.page != Page::App {
+            let text = format!("ScreenLUT {} is available", r.version());
+            notice(ui, &text, |ui| pages::app::update_button(ui, v));
+        }
+    }
+
+    /// Once a day, and only when the user has switched it on.
+    fn look_for_update(&mut self, ctx: &egui::Context) {
+        let v = &mut self.view;
+        v.update.poll();
+        let today = crate::update::today();
+        if v.settings.look_for_updates && v.settings.looked_on_day != today && !v.demo {
+            v.settings.looked_on_day = today;
+            v.update.check(ctx);
         }
     }
 
@@ -243,9 +273,10 @@ impl eframe::App for Window {
                     .inner_margin(egui::Margin::same(14)),
             )
             .show(ui, |ui| sidebar::show(ui, &mut self.view));
+        self.look_for_update(ui.ctx());
         let setup = self.view.page == Page::Setup;
         self.view.side_preview = ui.available_width() > 860.0;
-        if setup && self.view.tab == Tab::Filter && self.view.side_preview {
+        if setup && self.view.tab.has_preview() && self.view.side_preview {
             egui::Panel::right("preview")
                 .resizable(false)
                 .show_separator_line(false)
@@ -265,6 +296,7 @@ impl eframe::App for Window {
             )
             .show(ui, |ui| {
                 self.notices(ui);
+                self.update_notice(ui);
                 if setup {
                     setup::header(ui, &mut self.view);
                 }

@@ -153,6 +153,19 @@ impl Gpu {
         Ok(gpu)
     }
 
+    /// True when the graphics is part of the processor: less power, and both get warm together.
+    pub fn shares_memory(&self) -> bool {
+        let mut facts = D3D11_FEATURE_DATA_D3D11_OPTIONS2::default();
+        let asked = unsafe {
+            self.device.CheckFeatureSupport(
+                D3D11_FEATURE_D3D11_OPTIONS2,
+                (&raw mut facts).cast(),
+                size_of_val(&facts) as u32,
+            )
+        };
+        asked.is_ok() && facts.UnifiedMemoryArchitecture.as_bool()
+    }
+
     pub fn texture(
         &self,
         width: u32,

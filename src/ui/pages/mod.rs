@@ -1,6 +1,6 @@
 //! One file per page.
 
-mod app;
+pub mod app;
 mod check;
 mod hotkeys;
 pub mod setup;
@@ -11,7 +11,7 @@ use setup::Tab;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    /// Filter, monitors and auto mode
+    /// Filter, screens and HDR
     Setup,
     Hotkeys,
     Check,
@@ -25,8 +25,9 @@ impl Page {
         let plain = |page| (page, Tab::default());
         Some(match name.to_lowercase().as_str() {
             "setup" | "filters" => setup(Tab::Filter),
-            "monitors" => setup(Tab::Monitors),
-            "auto" => setup(Tab::Auto),
+            "tune" => setup(Tab::Tune),
+            "monitors" => setup(Tab::Screen),
+            "auto" => setup(Tab::Hdr),
             "all" => setup(Tab::All),
             "hotkeys" => plain(Page::Hotkeys),
             "check" => plain(Page::Check),
@@ -47,12 +48,16 @@ pub fn show(ui: &mut Ui, v: &mut View) {
 
 pub const GUIDE: &[(&str, &str)] = &[
     (
-        "Profiles",
-        "A profile is everything together: the filter, the settings of each monitor and auto mode. Make one per film, one for the evening, and one for work. A click on the left, the tray menu or the hotkey changes to it. The default profile is used when ScreenLUT starts. Whether HDR is on and the volume are never part of a profile.",
+        "From top to bottom",
+        "Choose a screen at the top, or all of them. Pick a filter. Fine-tune it if you like. Change the settings inside the screen. Then save everything as a profile. Every step works alone, so you can stop after the filter.",
     ),
     (
-        "Filter, monitor or auto mode?",
-        "The filter changes the colours of the picture on your PC. The monitor settings change the screen itself, as its own buttons do. Auto mode only decides which look is used in SDR and which in HDR.",
+        "Profiles",
+        "A profile is everything together: the filter on each screen, the settings inside the screens, and another look for HDR. Make one per film, one for the evening, and one for work. A click on the left, the tray menu or the hotkey changes to it. Monitor default is always there: no filter, and every screen as you set it yourself. Whether HDR is on and the volume are never part of a profile.",
+    ),
+    (
+        "One screen or all of them",
+        "With All screens, every change goes everywhere. Click one screen and only that one changes. Use a profile here puts a saved profile on that screen alone.",
     ),
     (
         "The filter",
@@ -64,7 +69,7 @@ pub const GUIDE: &[(&str, &str)] = &[
     ),
     (
         "HDR",
-        "The same filter works in SDR and HDR. Bright highlights keep their brightness. Auto mode can use a different filter for each.",
+        "The same filter works in SDR and HDR. Bright highlights keep their brightness. Step 4 can use a different filter for each.",
     ),
     (
         "Your monitor settings",
@@ -75,7 +80,11 @@ pub const GUIDE: &[(&str, &str)] = &[
         "Turn the filter off in online games with anti-cheat. It can also switch off G-SYNC while it is on. Add a game under App settings and the filter pauses by itself.",
     ),
     (
-        "Basic look",
-        "On a slow PC the basic look changes the colours without any delay. It can do tint, contrast and saturation, and it covers all monitors.",
+        "Quality",
+        "Automatic fits most PCs. Light gives the same colours with less work, for laptops without their own graphics card. Basic lets Windows change the colours: nearly no work, but only tint, contrast and saturation, and all screens together.",
+    ),
+    (
+        "A screen stays black",
+        "While the screens are off or waking up, ScreenLUT leaves them alone. If one still stays black, press Win+Ctrl+Shift+B. Windows then starts the graphics driver again. Turning the screen off and on at its own button helps too.",
     ),
 ];

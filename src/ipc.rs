@@ -26,6 +26,27 @@ pub enum Method {
     GraphicsCapture,
 }
 
+/// How much the graphics card has to do.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Quality {
+    /// Light where the graphics is part of the processor, full everywhere else, and less when
+    /// the PC can't keep up
+    #[default]
+    Automatic,
+    Full,
+    /// The same colours with less work: no clarity, no grain, at most 30 pictures per second
+    Light,
+    /// One colour matrix by Windows itself, the same one on every display
+    Basic,
+}
+
+impl Quality {
+    /// Clarity and grain cost the most, so only the full quality has them.
+    pub fn has_effects(self) -> bool {
+        matches!(self, Quality::Automatic | Quality::Full)
+    }
+}
+
 /// Everything the filter needs to know.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Setup {
@@ -35,12 +56,13 @@ pub struct Setup {
     pub own: BTreeMap<String, Look>,
     /// Display names such as `\\.\DISPLAY1` that stay as they are
     pub skip: Vec<String>,
+    /// Every display is left out, which the basic quality can't see by itself
+    pub nowhere: bool,
     pub anchor: Anchor,
     pub method: Method,
     /// Only the right half gets the filter
     pub split: bool,
-    /// One colour matrix instead of the full filter
-    pub basic: bool,
+    pub quality: Quality,
 }
 
 impl Setup {
@@ -87,8 +109,8 @@ pub struct Stats {
     pub gpu_ms: f32,
     /// From the picture in Windows to our picture on the screen
     pub delay_ms: f32,
-    /// Clarity was switched off to save time
-    pub lighter: bool,
+    /// It runs in the light quality
+    pub light: bool,
     pub problem: String,
 }
 
@@ -97,7 +119,7 @@ pub enum FromFilter {
     /// Every worker is alive
     Beat,
     Stats(Vec<Stats>),
-    /// This PC can't keep up with the full filter
+    /// This PC can't keep up, not even with the light quality
     Slow,
     /// The graphics driver was reset
     DriverReset,

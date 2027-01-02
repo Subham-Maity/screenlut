@@ -17,7 +17,9 @@ fn main() {
         // The window alone with made-up values, for pictures of the pages
         _ if has("--demo") => screenlut::ui::run(page, true),
         _ if has("--goodbye") => screenlut::core::goodbye(),
-        _ => screenlut::core::run(has("--tray"), page),
+        // A copy of the old version, which puts the new one in its place
+        _ if has("--finish-update") => screenlut::update::finish(&args),
+        _ => screenlut::core::run(has("--tray"), page, after("--updated")),
     };
     std::process::exit(code);
 }

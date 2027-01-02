@@ -1,7 +1,7 @@
 //! What is not part of a profile: start, HDR, programs without the filter, updates, the end.
 
 use crate::files;
-use crate::ipc::Anchor;
+use crate::ipc::{Anchor, Quality};
 use crate::state::FromUi;
 use crate::ui::parts::*;
 use crate::ui::update::{self, Update};
@@ -11,9 +11,9 @@ use eframe::egui::{TextEdit, Ui};
 pub fn page(ui: &mut Ui, v: &mut View) {
     title_row(
         ui,
-        "App settings",
+        "Settings",
         &format!(
-            "These count for every profile. Version {}",
+            "For the whole app, whatever profile you use. Version {}",
             env!("CARGO_PKG_VERSION")
         ),
         |_| {},
@@ -28,7 +28,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
         toggle_setting(
             ui,
             "Turn the filter on again at the start",
-            "Only if it was on when the app ended. A default profile decides by itself.",
+            "Only if it was on when the app ended, and if no profile is used at the start.",
             &mut v.settings.resume,
         );
         toggle_setting(ui, "Dark colours", "", &mut v.settings.dark);
@@ -44,6 +44,8 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             },
         );
     });
+    quality(ui, v);
+    updates(ui, v);
     card(ui, |ui| {
         card_title(ui, "HDR");
         toggle_setting(
@@ -71,39 +73,6 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     });
     programs(ui, v);
     card(ui, |ui| {
-        card_title(ui, "Updates");
-        v.update.poll();
-        let text = match &v.update {
-            Update::NotChecked => "Not checked yet.".to_string(),
-            Update::Checking(_) => "Asking GitHub.".into(),
-            Update::Newest => "You have the newest version.".into(),
-            Update::Available(tag) => {
-                format!("Version {} is available.", tag.trim_start_matches('v'))
-            }
-            Update::Failed => "GitHub didn't answer. Try again later.".into(),
-        };
-        setting(
-            ui,
-            &text,
-            "ScreenLUT only goes online when you click this.",
-            |ui| match &v.update {
-                Update::Checking(_) => {
-                    ui.spinner();
-                }
-                Update::Available(_) => {
-                    if button(ui, "Open the download page", Kind::Primary).clicked() {
-                        update::open_page();
-                    }
-                }
-                _ => {
-                    if button(ui, "Check now", Kind::Normal).clicked() {
-                        v.update.check(ui.ctx());
-                    }
-                }
-            },
-        );
-    });
-    card(ui, |ui| {
         setting(
             ui,
             "End ScreenLUT",
@@ -118,7 +87,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
         setting(
             ui,
             "Remove the app",
-            "This also puts your monitor settings back. Without the installer, click Reset everything in My setup and delete the file.",
+            "This also puts your monitor settings back. Without the installer, click Reset everything first and then delete the file.",
             |ui| {
                 if button(ui, "Open Windows settings", Kind::Normal).clicked() {
                     update::open("ms-settings:appsfeatures");
@@ -126,6 +95,111 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             },
         );
     });
+}
+
+const QUALITIES: [(Quality, &str, &str); 4] = [
+    (
+        Quality::Automatic,
+        "Automatic",
+        "Uses Full or Light, whichever fits this PC. Basic if nothing else is fast enough.",
+    ),
+    (
+        Quality::Full,
+        "Full",
+        "Everything, at the full speed of the screen. For PCs with a graphics card of their own.",
+    ),
+    (
+        Quality::Light,
+        "Light",
+        "The same colours with much less work: 30 pictures per second, no clarity and no grain. For laptops.",
+    ),
+    (
+        Quality::Basic,
+        "Basic",
+        "Windows changes the colours, with nearly no work. Only tint, contrast and saturation, and always on all screens together.",
+    ),
+];
+
+fn quality(ui: &mut Ui, v: &mut View) {
+    card(ui, |ui| {
+        card_title(ui, "Quality");
+        ui.horizontal_wrapped(|ui| {
+            for (quality, name, about) in QUALITIES {
+                let here = v.settings.quality == quality;
+                if chip(ui, name, here).on_hover_text(about).clicked() {
+                    v.settings.quality = quality;
+                }
+            }
+        });
+        let now = v.settings.quality;
+        for (_, _, about) in QUALITIES.iter().filter(|(q, ..)| *q == now) {
+            hint(ui, *about);
+        }
+        if v.settings.weak && now == Quality::Automatic {
+            hint(ui, "This PC was too slow for the others, so it uses Basic now. Click Light to try again.");
+        }
+    });
+}
+
+fn updates(ui: &mut Ui, v: &mut View) {
+    card(ui, |ui| {
+        card_title(ui, "Updates");
+        let text = match &v.update {
+            Update::NotChecked => "Not checked yet.".to_string(),
+            Update::Checking(_) => "Asking GitHub.".into(),
+            Update::Newest => "You have the newest version.".into(),
+            Update::Available(r) => format!("Version {} is available.", r.version()),
+            Update::Loading(r, part, _) => {
+                format!("Loading version {}: {:.0}%", r.version(), part * 100.0)
+            }
+            Update::Ready(r, _) => format!("Version {} is ready.", r.version()),
+            Update::Failed(problem) => problem.clone(),
+        };
+        let about = match &v.update {
+            Update::Available(r) => format!("{:.0} MB from GitHub.", r.megabytes()),
+            Update::Ready(..) => {
+                "ScreenLUT closes, installs it and opens again. Your profiles and filters stay."
+                    .into()
+            }
+            _ => String::new(),
+        };
+        setting(ui, &text, &about, |ui| update_button(ui, v));
+        toggle_setting(
+            ui,
+            "Look for updates every day",
+            "Asks GitHub when you open this window. Nothing about you is sent. Off: only when you click.",
+            &mut v.settings.look_for_updates,
+        );
+    });
+}
+
+/// The one next step of an update.
+pub fn update_button(ui: &mut Ui, v: &mut View) {
+    match &v.update {
+        Update::Checking(_) | Update::Loading(..) => {
+            ui.spinner();
+        }
+        Update::Available(_) => {
+            if button(ui, "Download", Kind::Primary).clicked() && !v.demo {
+                v.update.load(ui.ctx());
+            }
+            if button(ui, "What is new", Kind::Normal).clicked() {
+                update::open_page();
+            }
+        }
+        Update::Ready(_, file) => {
+            if button(ui, "Install and restart", Kind::Primary).clicked() {
+                let file = file.clone();
+                v.flush();
+                v.send(FromUi::Install(file));
+            }
+        }
+        Update::NotChecked | Update::Newest | Update::Failed(_) => {
+            if button(ui, "Check now", Kind::Normal).clicked() && !v.demo {
+                v.update.check(ui.ctx());
+            }
+        }
+    }
 }
 
 fn programs(ui: &mut Ui, v: &mut View) {

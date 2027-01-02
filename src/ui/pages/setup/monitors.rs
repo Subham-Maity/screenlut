@@ -12,32 +12,36 @@ use std::cell::RefCell;
 const GAMMAS: [i32; 5] = [180, 200, 220, 240, 260];
 
 pub fn tab(ui: &mut Ui, v: &mut View) {
-    note(
-        ui,
-        "These are the settings from the menu of your screen, without its buttons. They change the screen itself and work without a filter too. Your old values are saved before the first change, and Reset everything brings them back.",
-    );
-    if v.snap.monitors.is_empty() {
-        hint(ui, "Windows gives no monitors at the moment.");
-    }
     let monitors = v.snap.monitors.clone();
-    {
+    let chosen = v.screen().cloned();
+    let only = chosen.or_else(|| monitors.first().filter(|_| !v.has_many()).cloned());
+    if let Some(m) = only {
+        card(ui, |ui| ui.push_id(&m.key, |ui| monitor(ui, v, &m, false)));
+    } else {
         let v = RefCell::new(&mut *v);
         let cells = monitors.iter().map(|m| {
             let v = &v;
             Box::new(move |ui: &mut Ui| {
                 card(ui, |ui| {
-                    ui.push_id(&m.key, |ui| monitor(ui, &mut v.borrow_mut(), m, false))
+                    let v = &mut v.borrow_mut();
+                    ui.push_id(&m.key, |ui| monitor(ui, v, m, true));
+                    if small(ui, "All settings of this screen").clicked() {
+                        v.target = Some(m.key.clone());
+                    }
                 });
             }) as Cell
         });
-        grid(ui, 400.0, cells.collect());
+        grid(ui, 330.0, cells.collect());
     }
-    if button(ui, "Read the monitors again", Kind::Normal)
-        .on_hover_text("After you changed something with the buttons of the screen")
-        .clicked()
-    {
-        v.send(FromUi::ReadControls { again: true });
-    }
+    ui.horizontal_wrapped(|ui| {
+        if button(ui, "Read the screens again", Kind::Normal)
+            .on_hover_text("After you changed something with the buttons of the screen")
+            .clicked()
+        {
+            v.send(FromUi::ReadControls { again: true });
+        }
+        hint(ui, "Your old values are saved before the first change.");
+    });
 }
 
 /// `brief` shows only the settings people use most.
@@ -55,23 +59,6 @@ pub fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor, brief: bool) {
         let about = format!("{} x {}, {:.0} Hz{main}", m.width, m.height, m.refresh);
         ui.add(egui::Label::new(RichText::new(about).size(12.5).color(t.mute)).truncate());
     });
-    let mut included = !v.settings.leave.contains(&m.key);
-    if toggle_setting(
-        ui,
-        "Part of the profile",
-        if included {
-            "Profiles and auto mode may change this screen."
-        } else {
-            "Profiles and auto mode leave this screen as it is."
-        },
-        &mut included,
-    ) {
-        v.settings.leave.retain(|k| *k != m.key);
-        if !included {
-            v.settings.leave.push(m.key.clone());
-        }
-    }
-    line(ui);
     if m.hdr_supported {
         let mut hdr = m.hdr;
         if toggle_setting(
@@ -119,11 +106,26 @@ pub fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor, brief: bool) {
         ),
         Link::Ready => controls(ui, v, m, brief),
     }
-    if m.changed && !brief {
-        line(ui);
+    if brief {
+        return;
+    }
+    line(ui);
+    let mut included = !v.settings.leave.contains(&m.key);
+    if toggle_setting(
+        ui,
+        "Profiles may change this screen",
+        "Off: profiles and HDR mode only change the filter here, never the settings above.",
+        &mut included,
+    ) {
+        v.settings.leave.retain(|k| *k != m.key);
+        if !included {
+            v.settings.leave.push(m.key.clone());
+        }
+    }
+    if m.changed {
         ui.horizontal_wrapped(|ui| {
-            if button(ui, "Restore this monitor", Kind::Normal).clicked() {
-                v.send(FromUi::Restore(Some(m.key.clone())));
+            if button(ui, "Put my old values back", Kind::Normal).clicked() {
+                v.send(FromUi::OldValues(m.key.clone()));
             }
             let key = format!("accept {}", m.key);
             if v.confirmed(

@@ -2,7 +2,7 @@
 
 use crate::display::{Feature, Monitor};
 use crate::files;
-use crate::ipc::{Anchor, Method, Phase, Setup, Stats};
+use crate::ipc::{Anchor, Method, Phase, Quality, Setup, Stats};
 use crate::presets::{Library, Look};
 use crate::profile::Profile;
 use serde::{Deserialize, Serialize};
@@ -105,7 +105,12 @@ pub struct Settings {
     /// Monitors with a look of their own, which also wins over auto mode
     pub own: BTreeMap<String, Look>,
     pub favourites: Vec<String>,
-    pub basic: bool,
+    /// Only read, from before there were qualities
+    #[serde(skip_serializing)]
+    pub(crate) basic: bool,
+    pub quality: Quality,
+    /// The automatic quality has found out that only the basic one works here
+    pub weak: bool,
     /// Keys of monitors without the filter
     pub skip: Vec<String>,
     pub auto: Auto,
@@ -114,12 +119,20 @@ pub struct Settings {
     pub profiles: Vec<Profile>,
     /// The profile in use
     pub profile: Option<String>,
+    /// Monitors that were given a profile for themselves
+    pub profile_on: BTreeMap<String, String>,
+    /// The setup from before the last reset
+    pub last: Option<Box<Profile>>,
     /// The profile that the app starts with
     pub start_profile: Option<String>,
     pub hdr_off_at_shutdown: bool,
     pub anchor: Anchor,
     pub method: Method,
     pub hotkeys: Hotkeys,
+    /// Ask GitHub for a new version once a day. Off until the user wants it.
+    pub look_for_updates: bool,
+    /// The day of the last question, counted from 1970
+    pub looked_on_day: u64,
     /// Programs that turn the filter off while they are in front, such as `game.exe`
     pub pause_for: Vec<String>,
 }
@@ -136,16 +149,22 @@ impl Default for Settings {
             own: BTreeMap::new(),
             favourites: Vec::new(),
             basic: false,
+            quality: Quality::default(),
+            weak: false,
             skip: Vec::new(),
             auto: Auto::default(),
             leave: Vec::new(),
             profiles: Vec::new(),
             profile: None,
+            profile_on: BTreeMap::new(),
+            last: None,
             start_profile: None,
             hdr_off_at_shutdown: false,
             anchor: Anchor::default(),
             method: Method::default(),
             hotkeys: Hotkeys::default(),
+            look_for_updates: false,
+            looked_on_day: 0,
             pause_for: Vec::new(),
         }
     }
@@ -167,6 +186,9 @@ impl Settings {
     }
 
     fn limited(mut self) -> Self {
+        if std::mem::take(&mut self.basic) {
+            self.quality = Quality::Basic;
+        }
         let looks = [
             &mut self.look,
             &mut self.auto.sdr.look,
@@ -220,6 +242,14 @@ impl Settings {
         }
     }
 
+    /// The quality that is really used.
+    pub fn quality_now(&self) -> Quality {
+        match self.quality {
+            Quality::Automatic if self.weak => Quality::Basic,
+            quality => quality,
+        }
+    }
+
     /// What the filter process needs of all this.
     pub fn setup(&self, monitors: &[Monitor], split: bool) -> Setup {
         Setup {
@@ -237,7 +267,8 @@ impl Settings {
             anchor: self.anchor,
             method: self.method,
             split,
-            basic: self.basic,
+            quality: self.quality_now(),
+            nowhere: !monitors.is_empty() && monitors.iter().all(|m| self.skip.contains(&m.key)),
         }
     }
 }
@@ -260,6 +291,8 @@ pub enum FilterState {
     On(Vec<Stats>),
     /// A program from the user's list is in front
     Paused(String),
+    /// The screens are off, or have just come back
+    Asleep,
     Stopped(Trouble),
 }
 
@@ -268,7 +301,10 @@ impl FilterState {
     pub fn is_wanted(&self) -> bool {
         matches!(
             self,
-            FilterState::Starting | FilterState::On(_) | FilterState::Paused(_)
+            FilterState::Starting
+                | FilterState::On(_)
+                | FilterState::Paused(_)
+                | FilterState::Asleep
         )
     }
 }
@@ -310,10 +346,17 @@ pub enum FromUi {
         feature: Feature,
         value: i32,
     },
-    /// Use one of the saved profiles
-    Profile(String),
+    /// Use one of the saved profiles, everywhere or on one monitor
+    Profile {
+        id: String,
+        on: Option<String>,
+    },
     /// One monitor, or everything and the filter too
     Restore(Option<String>),
+    /// The old values of one monitor, while its filter stays
+    OldValues(String),
+    /// Undo the last reset
+    BringBack,
     Accept(String),
     TryAgain(String),
     ReadControls {
@@ -326,6 +369,8 @@ pub enum FromUi {
     PauseHotkeys(bool),
     /// Presets were added, changed or deleted
     PresetsChanged,
+    /// End, and let this checked file take the place of the program
+    Install(PathBuf),
     Exit,
 }
 
@@ -347,6 +392,7 @@ pub fn headline(s: &Snapshot, library: &Library) -> String {
             look.strength
         ),
         FilterState::Paused(program) => format!("Paused for {program}"),
+        FilterState::Asleep => "Waiting for the screens".into(),
         FilterState::Stopped(_) => "Filter stopped".into(),
     }
 }
@@ -369,7 +415,7 @@ mod tests {
     fn settings_of_the_first_version_stay() {
         let text = r#"{"dark":true,"start_with_windows":true,"resume":false,"was_on":true,
             "welcomed":true,"look":{"filter":"warm-evening","strength":85,
-            "tweaks":{"contrast":12}},"favourites":["soft-fade"],"basic":false,"skip":["screen"],
+            "tweaks":{"contrast":12}},"favourites":["soft-fade"],"basic":true,"skip":["screen"],
             "auto":{"on":true,"sdr":{"look":{"filter":"cool-night","strength":40,"tweaks":{}},
             "brightness":60,"contrast":null},"hdr":{"look":{"filter":"fresh-day","strength":50,
             "tweaks":{}},"brightness":null,"contrast":null}},"hdr_off_at_shutdown":true,
@@ -386,6 +432,9 @@ mod tests {
         assert_eq!(s.hotkeys.next, "Ctrl+Alt+M");
         assert_eq!(s.hotkeys.profile, Hotkeys::default().profile);
         assert!(s.profiles.is_empty() && s.start_profile.is_none());
+        assert_eq!(s.quality, Quality::Basic);
+        // The next version only finds the new field
+        assert!(!serde_json::to_string(&s).unwrap().contains("basic\""));
     }
 
     #[test]
@@ -407,6 +456,24 @@ mod tests {
         assert_eq!(s.look_on(None).strength, 70);
         assert_eq!(s.setup(&[monitor], false).look("d", true).strength, 5);
         assert_eq!(s.setup(&[], false).look("d", true).strength, 70);
+    }
+
+    #[test]
+    fn a_weak_pc_gets_the_basic_quality_until_the_user_decides() {
+        let mut s = Settings {
+            weak: true,
+            ..Default::default()
+        };
+        assert_eq!(s.setup(&[], false).quality, Quality::Basic);
+        s.quality = Quality::Full;
+        assert_eq!(s.setup(&[], false).quality, Quality::Full);
+        let monitor = Monitor {
+            key: "k".into(),
+            ..Default::default()
+        };
+        assert!(!s.setup(&[], false).nowhere);
+        s.skip.push("k".into());
+        assert!(s.setup(&[monitor], false).nowhere);
     }
 
     #[test]

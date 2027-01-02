@@ -1,13 +1,15 @@
 //! The filter on one display: capture, draw, show, again. Each display has its own thread, its
 //! own connection to the graphics card and its own pace.
 
+use super::black::BlackWatch;
 use super::capture::{self, Capture, Next};
-use super::gpu::{is_reset, Gpu, Output, Shape};
+use super::gpu::{self, is_reset, Gpu, Output, Shape};
 use super::overlay::Overlay;
-use super::protected::{window_in_front, Advice, BlackWatch, Judge, Sight};
+use super::protected::{Advice, Judge, Sight};
 use super::renderer::{is_hdr, Renderer, Scene};
 use super::timing::{now, GpuClock, Meter, Patience};
-use crate::ipc::{Anchor, FromFilter, Phase, Setup, Stats};
+use super::window;
+use crate::ipc::{Anchor, FromFilter, Phase, Quality, Setup, Stats};
 use crate::presets::Library;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::Sender;
@@ -66,7 +68,8 @@ impl Worker {
         let most = match self.stats.lock().unwrap().phase {
             Phase::Failed => return false,
             Phase::Starting | Phase::Waiting => 6000,
-            _ => 500,
+            // A busy graphics card can take a moment, and starting again would be seen
+            _ => 1500,
         };
         shared.time().saturating_sub(self.beat.load(Relaxed)) > most
     }
@@ -81,6 +84,12 @@ enum End {
     /// The display changed, so everything is made again
     Again,
 }
+
+/// Capturing ends for a moment when a player goes to full screen. The last picture stays on the
+/// screen for so long, because without it the normal colours would flash up.
+const BRIDGE: Duration = Duration::from_millis(700);
+/// The light quality waits this long between two pictures. Films have fewer than that.
+const LIGHT_PAUSE: Duration = Duration::from_millis(30);
 
 pub fn run(output: Output, shared: Arc<Shared>, me: Arc<Worker>, tell: Sender<FromFilter>) {
     while !shared.stop.load(Relaxed) {
@@ -131,6 +140,11 @@ struct Session<'a> {
     judge: Judge,
     refresh_ms: f32,
     version: u64,
+    /// The processor does the graphics too
+    shared_memory: bool,
+    /// The automatic quality found out that this PC is too slow for the full one
+    tired: bool,
+    drawn: Instant,
 }
 
 fn session(
@@ -145,6 +159,7 @@ fn session(
     let capture = capture::open(&gpu, output, &shape, wanted)?;
     let clock = GpuClock::new(&gpu)?;
     let black = BlackWatch::new(&gpu)?;
+    let shared_memory = gpu.shares_memory();
     let area = shape.area;
     let scene = Scene {
         width: (area.right - area.left) as u32,
@@ -172,6 +187,9 @@ fn session(
         judge: Judge::default(),
         refresh_ms: refresh_ms(&output.name),
         version: 0,
+        shared_memory,
+        tired: false,
+        drawn: Instant::now(),
     }
     .run()
 }
@@ -194,7 +212,11 @@ impl Session<'_> {
             let mut flag = None;
             let visible = self.overlay.as_ref().is_some_and(Overlay::is_visible);
             match self.capture.next(50, visible)? {
-                Next::Lost => return Ok(End::Again),
+                Next::Lost => {
+                    if !self.capture_again()? {
+                        return Ok(End::Again);
+                    }
+                }
                 Next::Nothing => {}
                 Next::Picture {
                     time,
@@ -212,16 +234,23 @@ impl Session<'_> {
             };
             if fresh {
                 self.black
-                    .picture(&mut self.renderer, &picture, &self.scene)?;
+                    .picture(&mut self.renderer, &picture, &self.scene, !visible)?;
             }
             let sight = Sight {
                 now: Instant::now(),
                 visible,
                 flag,
-                black: self.black.is_black(self.renderer.gpu()),
-                share: self.black.share(),
+                seen: self.black.seen(self.renderer.gpu()),
             };
-            let advice = self.judge.look(sight, window_in_front);
+            let area = self.shape.area;
+            let advice = self.judge.look(sight, |(x, y)| {
+                let along =
+                    |from: i32, to: i32, part: f32| from + ((to - from) as f32 * part) as i32;
+                window::at(
+                    along(area.left, area.right, x),
+                    along(area.top, area.bottom, y),
+                )
+            });
             self.update(is_hdr(&picture))?;
             if self
                 .shared
@@ -244,6 +273,7 @@ impl Session<'_> {
             } else {
                 let hidden = self.overlay.as_ref().is_none_or(|o| !o.is_visible());
                 if fresh || hidden || drawn_version != self.version {
+                    self.rest();
                     self.show(&picture, fresh.then_some(picture_time))?;
                     drawn_version = self.version;
                     self.me.set(Phase::Running);
@@ -259,6 +289,51 @@ impl Session<'_> {
             self.meter.gpu(times);
             self.report();
         }
+    }
+
+    /// Opens the capture once more and keeps everything else. False when the display itself is
+    /// different now, or when it takes too long.
+    fn capture_again(&mut self) -> Result<bool> {
+        let start = Instant::now();
+        while start.elapsed() < BRIDGE && !self.shared.stop.load(Relaxed) {
+            self.me.beat.store(self.shared.time(), Relaxed);
+            // Old descriptions of a display don't follow changes
+            let output = gpu::outputs()?
+                .into_iter()
+                .find(|o| o.name == self.output.name);
+            let Some(output) = output else {
+                return Ok(false);
+            };
+            let shape = output.shape()?;
+            if shape.area != self.shape.area || shape.hdr != self.shape.hdr {
+                return Ok(false);
+            }
+            let wanted = self.shared.setup.lock().unwrap().method;
+            match capture::open(self.renderer.gpu(), &output, &shape, wanted) {
+                Ok(new) => {
+                    self.scene.rotation = new.rotation();
+                    self.capture = new;
+                    self.shape = shape;
+                    return Ok(true);
+                }
+                Err(e) if capture::is_temporary(e.code()) => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(false)
+    }
+
+    /// Keeps the light quality at a pace that is enough for films.
+    fn rest(&mut self) {
+        if self.renderer.light {
+            let pause = LIGHT_PAUSE.saturating_sub(self.drawn.elapsed());
+            if !pause.is_zero() {
+                std::thread::sleep(pause);
+            }
+        }
+        self.drawn = Instant::now();
     }
 
     fn show(
@@ -294,6 +369,11 @@ impl Session<'_> {
         self.version = version;
         let setup = Arc::clone(&self.shared.setup.lock().unwrap());
         self.scene.split = setup.split;
+        self.renderer.light = match setup.quality {
+            Quality::Light => true,
+            Quality::Automatic => self.shared_memory || self.tired,
+            Quality::Full | Quality::Basic => false,
+        };
         self.scene.anchor = match (hdr, setup.anchor) {
             (false, _) => 0.0,
             (true, Anchor::Film) => 203.0,
@@ -321,12 +401,13 @@ impl Session<'_> {
         let Some(second) = self.meter.second() else {
             return;
         };
-        if self.patience.is_over(&second, self.refresh_ms) {
+        let light = self.renderer.light;
+        if self.patience.is_over(&second, self.refresh_ms, light) {
             self.patience.start_again();
-            if self.renderer.uses_clarity() {
-                self.renderer.lighter = true;
-            } else {
+            if light {
                 let _ = self.tell.send(FromFilter::Slow);
+            } else {
+                (self.renderer.light, self.tired) = (true, true);
             }
         }
         let mut stats = self.me.stats.lock().unwrap();
@@ -339,7 +420,7 @@ impl Session<'_> {
             stats.gpu_ms = second.gpu_ms;
             stats.delay_ms = second.delay_ms;
         }
-        stats.lighter = self.renderer.lighter;
+        stats.light = self.renderer.light;
     }
 }
 

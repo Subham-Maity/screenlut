@@ -5,6 +5,10 @@ use eframe::egui;
 #[derive(Clone, Copy)]
 pub enum UiIcon {
     Plus,
+    /// An arrow that turns back
+    Back,
+    /// Two screens, one behind the other
+    Screens,
     Columns,
     Film,
     Monitor,
@@ -32,6 +36,29 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
         UiIcon::Plus => {
             painter.line_segment([p(0.50, 0.18), p(0.50, 0.82)], st);
             painter.line_segment([p(0.18, 0.50), p(0.82, 0.50)], st);
+        }
+        UiIcon::Back => {
+            let on_circle = |i: usize| {
+                let a = std::f32::consts::PI * (1.15 + i as f32 / 12.0 * 1.55);
+                p(0.52 + 0.34 * a.cos(), 0.54 + 0.34 * a.sin())
+            };
+            for i in 0..12 {
+                painter.line_segment([on_circle(i), on_circle(i + 1)], st);
+            }
+            let tip = on_circle(0);
+            painter.line_segment([tip, tip + egui::vec2(-0.02 * w, -0.28 * h)], st);
+            painter.line_segment([tip, tip + egui::vec2(0.27 * w, -0.03 * h)], st);
+        }
+        UiIcon::Screens => {
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.06, 0.32), p(0.70, 0.76)),
+                2.0,
+                st,
+                egui::StrokeKind::Inside,
+            );
+            painter.line_segment([p(0.28, 0.16), p(0.94, 0.16)], st);
+            painter.line_segment([p(0.94, 0.16), p(0.94, 0.58)], st);
+            painter.line_segment([p(0.24, 0.90), p(0.52, 0.90)], st);
         }
         UiIcon::Columns => {
             painter.rect_stroke(

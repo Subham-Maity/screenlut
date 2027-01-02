@@ -2,15 +2,17 @@
 //! windows disappear with it and the normal picture is back.
 
 mod basic;
+mod black;
 mod capture;
 pub mod gpu;
 mod overlay;
 mod protected;
 pub mod renderer;
 mod timing;
+pub mod window;
 mod worker;
 
-use crate::ipc::{self, FromFilter, ToFilter};
+use crate::ipc::{self, FromFilter, Quality, ToFilter};
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::Arc;
@@ -41,7 +43,7 @@ pub fn run() -> i32 {
     let Ok(ToFilter::Setup(first)) = inbox.recv_timeout(Duration::from_secs(5)) else {
         return 1;
     };
-    if first.basic {
+    if first.quality == Quality::Basic {
         basic::run(*first, &inbox, &mut tell);
         return 0;
     }

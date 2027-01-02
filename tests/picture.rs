@@ -31,9 +31,21 @@ fn plain(strength: f32) -> Ready {
 
 /// Fills a texture, draws it once and gives the result back as raw bytes.
 fn draw(bytes: &[u8], format: DXGI_FORMAT, each: usize, look: &Ready, scene: &Scene) -> Vec<u8> {
+    draw_in(false, bytes, format, each, look, scene)
+}
+
+fn draw_in(
+    light: bool,
+    bytes: &[u8],
+    format: DXGI_FORMAT,
+    each: usize,
+    look: &Ready,
+    scene: &Scene,
+) -> Vec<u8> {
     let gpu = Gpu::software().expect("the software device of Windows");
     let mut renderer = Renderer::new(gpu).unwrap();
     renderer.set_look(look).unwrap();
+    renderer.light = light;
     let gpu = renderer.gpu();
     let source = gpu.texture(W, H, format, SHOWN | DRAWN).unwrap();
     let target = gpu.texture(W, H, format, SHOWN | DRAWN).unwrap();
@@ -198,4 +210,33 @@ fn clarity_grain_and_dark_corners_stay_gentle() {
     let at = |x: u32, y: u32| out[((y * W + x) * 4) as usize];
     assert!(at(W / 2, H / 2).abs_diff(128) <= 2);
     assert!((40..110).contains(&at(0, 0)), "{}", at(0, 0));
+}
+
+#[test]
+fn the_light_quality_shows_the_same_colours() {
+    let library = Library::load();
+    let look = Look {
+        filter: "teal-and-amber".into(),
+        strength: 100,
+        ..Default::default()
+    };
+    let mut ready = library.prepare(&look).unwrap();
+    // The light quality leaves these two out
+    (ready.effects.clarity, ready.effects.grain) = (0.0, 0.0);
+    for (look, most) in [(plain(1.0), 1), (ready, 6)] {
+        let input = colours();
+        let both = [false, true].map(|light| {
+            draw_in(
+                light,
+                &input,
+                DXGI_FORMAT_B8G8R8A8_UNORM,
+                4,
+                &look,
+                &scene(0.0),
+            )
+        });
+        let worst = both[0].iter().zip(&both[1]).map(|(a, b)| a.abs_diff(*b));
+        let worst = worst.max().unwrap();
+        assert!(worst <= most + 1, "{worst}");
+    }
 }

@@ -52,6 +52,7 @@ const OPTIMISE: u32 = 1 << 15;
 const SHADERS: &[(&str, &str, &str)] = &[
     ("screen", "vs_main", "vs_5_0"),
     ("sdr", "ps_sdr", "ps_5_0"),
+    ("simple", "ps_simple", "ps_5_0"),
     ("hdr", "ps_hdr", "ps_5_0"),
     ("blur", "ps_shrink", "ps_5_0"),
     ("blur", "ps_blur", "ps_5_0"),

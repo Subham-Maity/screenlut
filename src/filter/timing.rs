@@ -229,10 +229,15 @@ pub struct Patience {
 }
 
 impl Patience {
-    pub fn is_over(&mut self, second: &Second, refresh_ms: f32) -> bool {
+    /// The light quality leaves out pictures on purpose, so there only the time counts.
+    pub fn is_over(&mut self, second: &Second, refresh_ms: f32, light: bool) -> bool {
         let moving = second.pictures + second.missed >= 20;
         let share = second.missed as f32 / (second.pictures + second.missed).max(1) as f32;
-        if moving && (share > 0.25 || second.gpu_ms > refresh_ms * 0.8) {
+        let slow = match light {
+            true => second.gpu_ms > 25.0,
+            false => share > 0.25 || second.gpu_ms > refresh_ms * 0.8,
+        };
+        if moving && slow {
             self.bad += 1;
         } else {
             self.bad = 0;
@@ -262,17 +267,27 @@ mod tests {
     #[test]
     fn one_bad_second_is_forgiven() {
         let mut p = Patience::default();
-        assert!(!p.is_over(&second(30, 30, 1.0), 16.7));
-        assert!(!p.is_over(&second(60, 0, 1.0), 16.7));
-        assert!(!p.is_over(&second(60, 0, 15.0), 16.7));
-        assert!(p.is_over(&second(60, 0, 15.0), 16.7));
+        assert!(!p.is_over(&second(30, 30, 1.0), 16.7, false));
+        assert!(!p.is_over(&second(60, 0, 1.0), 16.7, false));
+        assert!(!p.is_over(&second(60, 0, 15.0), 16.7, false));
+        assert!(p.is_over(&second(60, 0, 15.0), 16.7, false));
+    }
+
+    #[test]
+    fn the_light_quality_may_leave_pictures_out() {
+        let mut p = Patience::default();
+        for _ in 0..5 {
+            assert!(!p.is_over(&second(30, 30, 8.0), 16.7, true));
+        }
+        assert!(!p.is_over(&second(30, 30, 30.0), 16.7, true));
+        assert!(p.is_over(&second(30, 30, 30.0), 16.7, true));
     }
 
     #[test]
     fn a_still_screen_is_never_slow() {
         let mut p = Patience::default();
         for _ in 0..5 {
-            assert!(!p.is_over(&second(2, 3, 50.0), 16.7));
+            assert!(!p.is_over(&second(2, 3, 50.0), 16.7, false));
         }
     }
 

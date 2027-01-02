@@ -17,20 +17,36 @@ pub fn panel(ui: &mut Ui, v: &mut View) {
         .id_salt("preview")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            card_title(ui, "Live preview");
-            hint(ui, "Follows every change. Drag the white line.");
+            card_title(ui, "Preview");
             picture(ui, v, 300.0);
+            source(ui, v);
             ui.add_space(6.0);
             chosen(ui, v);
-            line(ui);
-            own_filter(ui, v);
+            if !v.is_bare() {
+                line(ui);
+                own_filter(ui, v);
+            }
         });
+}
+
+/// For a narrow window: a small picture with the most important things next to it.
+pub fn short(ui: &mut Ui, v: &mut View) {
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui(vec2(196.0, 112.0), |ui| picture(ui, v, 112.0));
+        ui.vertical(|ui| chosen(ui, v));
+    });
+    if v.tab == super::Tab::Tune || v.naming.is_some() {
+        own_filter(ui, v);
+    }
 }
 
 /// Before on the left, after on the right.
 pub fn picture(ui: &mut Ui, v: &mut View, highest: f32) {
     let t = pal(ui);
-    let look = v.look().clone();
+    let mut look = v.look().clone();
+    if v.is_bare() {
+        look.strength = 0;
+    }
     let width = ui.available_width();
     let Some([before, after]) = v.previews.large(ui.ctx(), &v.library, &look) else {
         hint(ui, "This filter isn't in this copy of the app.");
@@ -101,8 +117,8 @@ pub fn picture(ui: &mut Ui, v: &mut View, highest: f32) {
     resp.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Slider, true, "Line between before and after")
     });
-    resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    source(ui, v);
+    resp.on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+        .on_hover_text("Drag the white line");
 }
 
 fn source(ui: &mut Ui, v: &mut View) {
@@ -155,6 +171,11 @@ fn source(ui: &mut Ui, v: &mut View) {
 /// The name of the filter and how strong it is.
 pub fn chosen(ui: &mut Ui, v: &mut View) {
     let t = pal(ui);
+    if v.is_bare() {
+        ui.label(heavy("No filter", 16.0).color(t.text));
+        hint(ui, "The normal picture. Click a filter to turn it on.");
+        return;
+    }
     let entry = v.library.find(&v.look().filter);
     let (name, about) = entry.map_or(("No filter".into(), String::new()), |e| {
         (e.name.clone(), e.about.clone())
@@ -167,7 +188,11 @@ pub fn chosen(ui: &mut Ui, v: &mut View) {
     dial(
         ui,
         "Strength",
-        "How much of the filter you see. 0 is the normal picture.",
+        if v.side_preview {
+            "How much of the filter you see."
+        } else {
+            ""
+        },
         &mut strength,
         0,
     );
@@ -178,7 +203,11 @@ pub fn chosen(ui: &mut Ui, v: &mut View) {
     if toggle_setting(
         ui,
         "Compare on the screen",
-        "Only the right half gets the filter.",
+        if v.side_preview {
+            "Only the right half gets the filter."
+        } else {
+            ""
+        },
         &mut split,
     ) {
         v.snap.split = split;
@@ -186,8 +215,11 @@ pub fn chosen(ui: &mut Ui, v: &mut View) {
     }
 }
 
-/// Saving the colours alone, without monitors and auto mode.
+/// Saving the colours alone, without the rest of a profile.
 pub fn own_filter(ui: &mut Ui, v: &mut View) {
+    if v.is_bare() {
+        return;
+    }
     let look = v.look().clone();
     let Some(entry) = v.library.find(&look.filter).cloned() else {
         return;
@@ -215,12 +247,11 @@ pub fn own_filter(ui: &mut Ui, v: &mut View) {
         });
         return;
     }
-    hint(
-        ui,
-        "Keep only these colours, without monitors and auto mode:",
-    );
     ui.horizontal_wrapped(|ui| {
-        if button(ui, "Save as my filter", Kind::Normal).clicked() {
+        if button(ui, "Save as my filter", Kind::Normal)
+            .on_hover_text("Keeps only these colours. A profile also keeps the screens and HDR.")
+            .clicked()
+        {
             v.naming = Some((None, String::new()));
         }
         let changed = look.tweaks != Default::default();
