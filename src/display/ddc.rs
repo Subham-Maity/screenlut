@@ -3,28 +3,18 @@
 //! The list of capabilities is never read: with some monitors that stops the whole PC. Each known
 //! setting is asked for directly instead.
 
-use super::feature::{Values, FACTS};
+use super::feature::{Fact, Values, FACTS};
 use super::originals::Store;
+use super::queue::{Job, Queue};
 use super::targets::Target;
 use super::wire::{answers, read, read_twice, write, Handles, PAUSE};
 use super::{laptop, Control, Feature};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HANDLE;
-
-#[derive(Debug)]
-pub enum Job {
-    Read,
-    Set(Feature, i32),
-    Restore(Vec<(Feature, i32)>),
-    /// Everything a profile wants
-    Apply(Vec<(Feature, i32)>),
-    /// Windows gave the display another name
-    Moved(Target),
-}
 
 pub enum Answer {
     /// Everything this monitor supports. Empty when it doesn't answer.
@@ -33,8 +23,6 @@ pub enum Answer {
     Problem(String),
 }
 
-/// A slider sends many values. Only the one it stops at is written.
-const QUIET: Duration = Duration::from_millis(300);
 /// Some monitors say nothing for several seconds after a change, or just now and then.
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -52,35 +40,17 @@ pub fn run(
         store,
         hold,
         tell,
+        queue: Queue::new(jobs),
         known: BTreeMap::new(),
+        complete: false,
     };
-    let mut waiting: BTreeMap<Feature, i32> = BTreeMap::new();
-    loop {
-        let job = if waiting.is_empty() {
-            jobs.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        } else {
-            jobs.recv_timeout(QUIET)
-        };
+    while let Some(job) = line.queue.next() {
         match job {
-            Ok(Job::Read) => line.read_all(),
-            Ok(Job::Moved(target)) => line.target = target,
-            Ok(Job::Set(feature, value)) => {
-                waiting.insert(feature, value);
-            }
-            Ok(Job::Restore(values)) => {
-                waiting.clear();
-                line.restore(&values);
-            }
-            Ok(Job::Apply(values)) => {
-                waiting.clear();
-                line.apply(&values);
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                for (feature, value) in std::mem::take(&mut waiting) {
-                    line.set(feature, value);
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) => return,
+            Job::Read => line.read_all(),
+            Job::Moved(target) => line.target = target,
+            Job::Set(feature, value) => line.set(feature, value),
+            Job::Restore(values) => line.restore(&values),
+            Job::Apply(values) => line.apply(&values),
         }
     }
 }
@@ -90,7 +60,10 @@ struct Line<T: Fn(Answer)> {
     store: Arc<Mutex<Store>>,
     hold: Arc<AtomicBool>,
     tell: T,
+    queue: Queue,
     known: BTreeMap<Feature, Control>,
+    /// Every setting was read at least once
+    complete: bool,
 }
 
 impl<T: Fn(Answer)> Line<T> {
@@ -101,11 +74,15 @@ impl<T: Fn(Answer)> Line<T> {
         }
     }
 
+    /// Reads everything, unless the user wants something in the meantime. Then it is done later.
     fn read_all(&mut self) {
         let found = loop {
             self.rest();
             if let Some(found) = self.read_once() {
                 break found;
+            }
+            if self.queue.is_urgent() {
+                return self.queue.add(Job::Read);
             }
         };
         if found.is_empty() && !self.known.is_empty() {
@@ -113,12 +90,24 @@ impl<T: Fn(Answer)> Line<T> {
             (self.tell)(Answer::Problem(self.silent()));
         } else {
             self.known = found;
+            self.complete = true;
         }
         (self.tell)(Answer::Controls(self.known.clone()));
     }
 
-    /// `None` when the screens went off in the middle of it.
-    fn read_once(&self) -> Option<BTreeMap<Feature, Control>> {
+    /// Tells the window what was written. `moved` says that other settings may have changed too.
+    fn finish(&mut self, moved: bool) {
+        if moved || !self.complete {
+            self.queue.add(Job::Read);
+        }
+        // With a new wish waiting, the window already shows what comes next
+        if self.complete && !self.queue.is_urgent() {
+            (self.tell)(Answer::Controls(self.known.clone()));
+        }
+    }
+
+    /// `None` when something came in the middle of it.
+    fn read_once(&mut self) -> Option<BTreeMap<Feature, Control>> {
         let mut found = BTreeMap::new();
         if self.target.laptop {
             if let Some(value) = laptop::brightness() {
@@ -135,8 +124,9 @@ impl<T: Fn(Answer)> Line<T> {
                 if let Some(monitor) = handles.only().filter(|m| answers(m)) {
                     found = self.ask_everything(&monitor);
                 }
-                if self.hold.load(Relaxed) {
+                if self.hold.load(Relaxed) || self.queue.is_urgent() {
                     self.store.lock().unwrap().stop_reading(&self.target.key);
+                    self.known.extend(found);
                     return None;
                 }
             } else {
@@ -188,14 +178,13 @@ impl<T: Fn(Answer)> Line<T> {
         })
     }
 
-    fn ask_everything(&self, monitor: &HANDLE) -> BTreeMap<Feature, Control> {
+    fn ask_everything(&mut self, monitor: &HANDLE) -> BTreeMap<Feature, Control> {
         let mut found = BTreeMap::new();
-        // The path of a monitor starts with the three letters of its maker
-        let mine = |maker: Option<&str>| {
-            maker.is_none_or(|m| self.target.key.contains(&format!("DISPLAY#{m}")))
-        };
-        for fact in FACTS.iter().filter(|f| mine(f.maker)) {
-            if self.hold.load(Relaxed) {
+        for fact in FACTS {
+            if !self.is_for(fact) {
+                continue;
+            }
+            if self.hold.load(Relaxed) || self.queue.is_urgent() {
                 break;
             }
             if let Some(control) = read_twice(monitor, fact.feature) {
@@ -229,14 +218,42 @@ impl<T: Fn(Answer)> Line<T> {
         handles.only().is_some_and(|m| write(&m, feature, value))
     }
 
+    /// The numbers of one maker mean something else on other monitors. The path of a monitor starts
+    /// with the three letters of its maker.
+    fn is_for(&self, fact: &Fact) -> bool {
+        let made_by = |m| self.target.key.contains(&format!("DISPLAY#{m}"));
+        fact.maker.is_none_or(made_by)
+    }
+
+    /// A setting that is known, or is asked for now because reading isn't done yet.
+    fn control(&mut self, feature: Feature) -> Option<Control> {
+        // The same thing twice, and the maker's own one counts
+        let better = match feature {
+            Feature::Preset => Some(Feature::Temperature),
+            Feature::StandardMode => Some(Feature::Mode),
+            _ => None,
+        };
+        if better.is_some_and(|b| self.control(b).is_some()) {
+            return None;
+        }
+        if let Some(control) = self.known.get(&feature) {
+            return Some(*control);
+        }
+        let asked = self.complete || self.target.laptop;
+        if asked || !feature.fact().is_some_and(|f| self.is_for(f)) {
+            return None;
+        }
+        let handles = Handles::open(&self.target.display)?;
+        let control = read_twice(&handles.only()?, feature)?;
+        self.known.insert(feature, control);
+        Some(control)
+    }
+
     fn set(&mut self, feature: Feature, value: i32) {
-        let Some(control) = self.known.get(&feature).copied() else {
+        let Some(control) = self.control(feature) else {
             return;
         };
-        let value = match feature.fact().map(|f| f.values) {
-            Some(Values::Scale) => value.clamp(0, control.max),
-            _ => value,
-        };
+        let value = within(feature, control, value);
         let Some(now) = self.now_for_sure(feature) else {
             (self.tell)(Answer::Problem(self.silent()));
             (self.tell)(Answer::Control(feature, control));
@@ -257,7 +274,7 @@ impl<T: Fn(Answer)> Line<T> {
         }
         self.check(feature, control.max, value);
         if now != value && feature.changes_others() {
-            self.read_all();
+            self.queue.add(Job::Read);
         }
     }
 
@@ -290,46 +307,75 @@ impl<T: Fn(Answer)> Line<T> {
         (self.tell)(Answer::Control(feature, control));
     }
 
-    /// Sets many values at once, after saving every old one.
+    /// Sets many values at once, after saving every old one. What is known to be different goes
+    /// first, so that the whole change is over in a moment. Everything is checked after that.
     fn apply(&mut self, values: &[(Feature, i32)]) {
-        if self.known.is_empty() {
-            self.read_all();
-        }
-        if self.known.is_empty() {
-            return;
-        }
         if !self.wait() {
             (self.tell)(Answer::Problem(self.silent()));
             return;
         }
         let mut wanted: Vec<(Feature, i32)> = Vec::new();
         for (feature, value) in values {
-            if let Some(control) = self.known.get(feature) {
-                let scale = feature.fact().is_some_and(|f| f.values == Values::Scale);
-                let value = if scale {
-                    (*value).clamp(0, control.max)
-                } else {
-                    *value
-                };
-                wanted.push((*feature, value));
+            if let Some(control) = self.control(*feature) {
+                wanted.push((*feature, within(*feature, control, *value)));
             }
         }
-        // Only what is different is touched, and nothing whose old value isn't known
-        let mut old = Vec::new();
-        wanted.retain(|(feature, value)| match self.now_for_sure(*feature) {
-            Some(now) => {
-                if now != *value {
-                    old.push((*feature, now));
-                }
-                true
-            }
-            None => false,
-        });
-        if old.is_empty() {
-            self.read_all();
+        let different = |(f, v): &&(Feature, i32)| self.known.get(f).map(|c| c.value) != Some(*v);
+        let first: Vec<_> = wanted.iter().filter(different).copied().collect();
+        let mut moved = first.iter().any(|(f, _)| f.changes_others());
+        if !self.save_and_write(&first) {
             return;
         }
-        if let Some((feature, _)) = old.iter().find(|(f, _)| f.changes_others()).copied() {
+        // The user may have used the buttons of the monitor, so the rest is looked at too
+        let mut rest = Vec::new();
+        for (feature, value) in &wanted {
+            if self.queue.is_urgent() {
+                return self.finish(true);
+            }
+            if self.now_for_sure(*feature).is_some_and(|now| now != *value) {
+                rest.push((*feature, *value));
+            }
+        }
+        if !rest.is_empty() {
+            moved = true;
+            if !self.save_and_write(&rest) {
+                return;
+            }
+            self.write_all(&wanted);
+        }
+        let mut refused = 0;
+        for (feature, value) in &rest {
+            if self.now(*feature) != Some(*value) {
+                refused += 1;
+            }
+        }
+        if refused > 0 {
+            (self.tell)(Answer::Problem(format!(
+                "{} didn't take {refused} of the saved settings. Its picture mode or HDR can lock them.",
+                self.target.name
+            )));
+        }
+        self.finish(moved);
+    }
+
+    /// Nothing is written whose old value isn't known and saved. False when saving failed.
+    fn save_and_write(&mut self, values: &[(Feature, i32)]) -> bool {
+        let mut values = values.to_vec();
+        let mut old = Vec::new();
+        values.retain(|(feature, _)| {
+            if self
+                .store
+                .lock()
+                .unwrap()
+                .is_noted(&self.target.key, *feature)
+            {
+                return true;
+            }
+            let now = self.now_for_sure(*feature);
+            old.extend(now.map(|now| (*feature, now)));
+            now.is_some()
+        });
+        if let Some((feature, _)) = values.iter().find(|(f, _)| f.changes_others()).copied() {
             // Settings that are right now can still be moved by this one
             for (feature, now) in self.others(feature) {
                 if old.iter().all(|(f, _)| *f != feature) {
@@ -340,20 +386,16 @@ impl<T: Fn(Answer)> Line<T> {
         let saved = (self.store.lock().unwrap()).before_changes(&self.target.key, &old);
         if let Err(problem) = saved {
             (self.tell)(Answer::Problem(problem));
-            return;
+            return false;
         }
-        self.write_all(&wanted);
-        let refused = wanted
-            .iter()
-            .filter(|(feature, value)| self.now(*feature) != Some(*value))
-            .count();
-        if refused > 0 {
-            (self.tell)(Answer::Problem(format!(
-                "{} didn't take {refused} of the saved settings. Its picture mode or HDR can lock them.",
-                self.target.name
-            )));
+        for (feature, value) in values {
+            if self.write(feature, value) {
+                if let Some(control) = self.known.get_mut(&feature) {
+                    control.value = value;
+                }
+            }
         }
-        self.read_all();
+        true
     }
 
     /// One setting can move another one that is right already, so everything is checked again.
@@ -377,12 +419,30 @@ impl<T: Fn(Answer)> Line<T> {
     }
 
     fn restore(&mut self, values: &[(Feature, i32)]) {
-        let mut open = values.to_vec();
+        // A profile may have written more since the reset was clicked
+        let mut open = (self.store.lock().unwrap()).to_restore(&self.target.key, true);
+        open.extend(
+            values
+                .iter()
+                .filter(|(f, _)| !open.iter().any(|(o, _)| o == f))
+                .copied()
+                .collect::<Vec<_>>(),
+        );
         open.retain(|(f, _)| f.in_monitor());
+        if open.is_empty() {
+            if self.complete {
+                self.finish(false);
+            }
+            return;
+        }
         self.write_all(&open);
+        let moved = open.iter().any(|(f, _)| f.changes_others());
         open.retain(|(feature, value)| {
             let back = self.now(*feature) == Some(*value);
             if back {
+                if let Some(control) = self.known.get_mut(feature) {
+                    control.value = *value;
+                }
                 (self.store.lock().unwrap()).restored(&self.target.key, *feature);
             }
             !back
@@ -393,119 +453,16 @@ impl<T: Fn(Answer)> Line<T> {
                 self.target.name
             )));
         }
-        self.read_all();
+        self.finish(moved || !open.is_empty());
+    }
+}
+
+fn within(feature: Feature, control: Control, value: i32) -> i32 {
+    match feature.fact().map(|f| f.values) {
+        Some(Values::Scale) => value.clamp(0, control.max),
+        _ => value,
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::feature::{gamma_of, with_gamma};
-    use super::*;
-
-    /// Changes real monitors for about a second and puts everything back:
-    /// `SCREENLUT_LIVE=<empty folder> cargo test live -- --ignored --nocapture`
-    #[test]
-    #[ignore = "writes to the connected monitors"]
-    fn live_changes_go_in_and_come_back() {
-        let folder = std::env::var("SCREENLUT_LIVE").expect("SCREENLUT_LIVE names a folder");
-        let store = Arc::new(Mutex::new(Store::in_folder(
-            folder.into(),
-            std::time::UNIX_EPOCH,
-        )));
-        let all: Vec<_> = super::super::targets::list()
-            .into_iter()
-            .map(|target| (target, store.clone()))
-            .map(|(target, store)| std::thread::spawn(move || live(target, store)))
-            .collect();
-        let failed: Vec<_> = all.into_iter().flat_map(|t| t.join().unwrap()).collect();
-        assert!(failed.is_empty(), "{failed:#?}");
-    }
-
-    fn live(target: Target, store: Arc<Mutex<Store>>) -> Vec<String> {
-        let mut failed = Vec::new();
-        let name = target.name.clone();
-        let key = target.key.clone();
-        let mut line = Line {
-            hold: Arc::default(),
-            target,
-            store: store.clone(),
-            tell: |_| {},
-            known: BTreeMap::new(),
-        };
-        line.read_all();
-        let before = line.known.clone();
-        println!("{name}: {} settings", before.len());
-        if before.is_empty() && !line.target.laptop {
-            failed.push(format!("{name} gave no answer"));
-        }
-        for (feature, c) in &before {
-            println!("  {feature:?} {} of {}", c.value, c.max);
-        }
-        let other = |c: &Control, step| match c.value >= step {
-            true => c.value - step,
-            false => c.value + step,
-        };
-        let all: &[Feature] = &[
-            Feature::Brightness,
-            Feature::Gamma,
-            Feature::BlackBoost,
-            Feature::Overdrive,
-            Feature::BlueLight,
-        ];
-        // Elsewhere only the one setting that every monitor has
-        let some = if key.contains("#ACR") { all } else { &all[..1] };
-        for feature in some {
-            let Some(old) = before.get(feature) else {
-                continue;
-            };
-            let new = match feature {
-                Feature::Brightness => other(old, 5),
-                Feature::Gamma if gamma_of(old.value) == Some(220) => with_gamma(old.value, 240),
-                Feature::Gamma => with_gamma(old.value, 220),
-                _ => other(old, 1),
-            };
-            line.set(*feature, new);
-            let got = line.now_for_sure(*feature);
-            std::thread::sleep(Duration::from_secs(1));
-            let saved = store.lock().unwrap().to_restore(&key, true);
-            line.restore(&saved);
-            let back = line.now_for_sure(*feature);
-            println!(
-                "  {feature:?}: {} -> {new}, got {got:?}, back {back:?}",
-                old.value
-            );
-            if got != Some(new) || back != Some(old.value) {
-                failed.push(format!("{name} {feature:?}"));
-            }
-        }
-        // The way of a profile: several values at once, and back
-        let some: Vec<_> = [Feature::Brightness, Feature::Gamma]
-            .iter()
-            .filter(|f| some.contains(f) && before.contains_key(f))
-            .map(|f| match (f, before[f]) {
-                (Feature::Brightness, c) => (*f, other(&c, 5)),
-                (_, c) if gamma_of(c.value) == Some(220) => (*f, with_gamma(c.value, 240)),
-                (_, c) => (*f, with_gamma(c.value, 220)),
-            })
-            .collect();
-        line.apply(&some);
-        for (feature, value) in &some {
-            if line.now_for_sure(*feature) != Some(*value) {
-                failed.push(format!("{name}: a profile can't set {feature:?}"));
-            }
-        }
-        println!("  profile {some:?}");
-        let saved = store.lock().unwrap().to_restore(&key, true);
-        line.restore(&saved);
-        for (feature, old) in &before {
-            let now = line.known.get(feature).map(|c| c.value);
-            if now != Some(old.value) {
-                failed.push(format!(
-                    "{name} {feature:?} was {} and is {now:?}",
-                    old.value
-                ));
-            }
-        }
-        failed
-    }
-}
+mod tests;

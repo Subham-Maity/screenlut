@@ -6,6 +6,7 @@ mod hdr;
 mod laptop;
 pub mod manager;
 pub mod originals;
+mod queue;
 mod targets;
 mod wire;
 
