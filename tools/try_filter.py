@@ -12,7 +12,7 @@ env = dict(os.environ)
 if picture:
     env["SCREENLUT_SEE_FILTER"] = "1"
 look = {"filter": name, "strength": 100}
-setup = {"Setup": {"sdr": look, "hdr": look, "skip": [], "anchor": "Film", "method": "GraphicsCapture" if "wgc" in sys.argv[4:] else "Automatic",
+setup = {"Setup": {"sdr": look, "hdr": look, "own": {}, "skip": [], "anchor": "Film", "method": "GraphicsCapture" if "wgc" in sys.argv[4:] else "Automatic",
                    "basic": "basic" in sys.argv[4:],
                    "split": "split" in sys.argv[4:]}}
 child = subprocess.Popen([os.path.abspath(os.environ.get("EXE", "target/debug/screenlut.exe")), "--role", "filter"],
