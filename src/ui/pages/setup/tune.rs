@@ -1,4 +1,4 @@
-//! Changes on top of the filter.
+//! The colours of one filter, in parts that open and close.
 
 use crate::color::six;
 use crate::color::tweak::Tweaks;
@@ -38,65 +38,30 @@ const PARTS: [(Part, &str, &str); 5] = [
     (Part::Detail, "Effects", "Effects that are not colour."),
 ];
 
-pub fn tab(ui: &mut Ui, v: &mut View) {
-    if v.is_bare() {
-        nothing(ui, v);
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        for (part, title, about) in PARTS {
-            if chip(ui, title, v.part == part)
-                .on_hover_text(about)
-                .clicked()
-            {
-                v.part = part;
-            }
-        }
-    });
-    hint(ui, PARTS[v.part as usize].2);
-    ui.add_space(4.0);
-    if v.part == Part::Detail && !v.settings.quality_now().has_effects() {
-        hint(
-            ui,
-            "The quality you use leaves out clarity and grain. You can change it under Settings.",
-        );
-    }
-    changes(ui, v);
-}
-
-/// Sliders that change nothing would only confuse.
-fn nothing(ui: &mut Ui, v: &mut View) {
-    card(ui, |ui| {
-        let name = v.library.name(&v.look().filter).to_string();
-        card_title(ui, "No filter here at the moment");
-        hint(ui, "Turn a filter on first. Then you can change it here.");
-        ui.add_space(4.0);
-        if button(ui, &format!("Turn on {name}"), Kind::Primary).clicked() {
-            let id = v.look().filter.clone();
-            v.pick(&id);
-        }
-    });
-}
-
-fn changes(ui: &mut Ui, v: &mut View) {
-    let part = v.part;
+/// `free` is false for filters that can't be changed. Their values can still be looked at.
+pub fn sections(ui: &mut Ui, v: &mut View, free: bool) {
     let before = v.look().tweaks;
     let mut t = before;
-    card(ui, |ui| match part {
-        Part::Light => light(ui, &mut t),
-        Part::Colour => colour(ui, &mut t),
-        Part::Wheels => wheels(ui, &mut t.wheels),
-        Part::Single => single(ui, &mut t.six),
-        Part::Detail => effects(ui, &mut t),
-    });
-    let undone = without(part, t);
-    ui.horizontal_wrapped(|ui| {
-        if undone != t && button(ui, "Set this page back to 0", Kind::Normal).clicked() {
-            t = undone;
-        }
-        hint(ui, "Double-click a name to set it back to 0.");
-    });
-    if t != before {
+    for (part, title, about) in PARTS {
+        let undone = without(part, t);
+        section(ui, title, title, v.part == part, undone != t, |ui| {
+            hint(ui, about);
+            if part == Part::Detail && !v.settings.quality_now().has_effects() {
+                hint(ui, "The quality you use leaves out clarity and grain. You can change it under Settings.");
+            }
+            ui.add_enabled_ui(free, |ui| match part {
+                Part::Light => light(ui, &mut t),
+                Part::Colour => colour(ui, &mut t),
+                Part::Wheels => wheels(ui, &mut t.wheels),
+                Part::Single => single(ui, &mut t.six),
+                Part::Detail => effects(ui, &mut t),
+            });
+            if free && undone != t && small(ui, "Set these back to 0").clicked() {
+                t = undone;
+            }
+        });
+    }
+    if free && t != before {
         v.look_mut().tweaks = t;
     }
 }
@@ -183,7 +148,7 @@ pub fn wheels(ui: &mut Ui, w: &mut Wheels) {
         }),
         Box::new(|ui| wheel(ui, "Whole picture", "Everything at once", &mut w.all)),
     ];
-    grid(ui, 138.0, cells);
+    grid(ui, 128.0, cells);
 }
 
 fn light(ui: &mut Ui, t: &mut Tweaks) {
@@ -276,5 +241,5 @@ fn single(ui: &mut Ui, all: &mut six::Six) {
             ui.add_space(6.0);
         }) as Cell
     });
-    grid(ui, 270.0, cells.collect());
+    grid(ui, 240.0, cells.collect());
 }

@@ -7,7 +7,9 @@ use crate::ui::theme::pal;
 use crate::ui::view::View;
 use eframe::egui::{RichText, Ui};
 
-const WIDEST: f32 = 250.0;
+const WIDEST: f32 = 230.0;
+/// Room for the words next to the cards
+const WORDS: f32 = 320.0;
 
 pub fn show(ui: &mut Ui, v: &mut View) {
     let monitors = v.snap.monitors.clone();
@@ -17,7 +19,7 @@ pub fn show(ui: &mut Ui, v: &mut View) {
         hint(ui, "Windows gives no screens at the moment.");
         return;
     }
-    ui.horizontal(|ui| {
+    let beside = ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         let gaps = 8.0 * (count - 1) as f32;
         let width = ((ui.available_width() - gaps) / count as f32).min(WIDEST);
@@ -43,22 +45,32 @@ pub fn show(ui: &mut Ui, v: &mut View) {
                 v.target = Some(m.key.clone());
             }
         }
+        let beside = many && ui.available_width() >= WORDS;
+        if beside {
+            ui.add_space(4.0);
+            ui.vertical(|ui| words(ui, v));
+        }
+        beside
     });
-    if many {
-        ui.add_space(2.0);
-        ui.horizontal_wrapped(|ui| match v.screen().map(|m| m.name.clone()) {
-            Some(name) => one(ui, v, &name),
-            None => all(ui, v),
-        });
+    if many && !beside.inner {
+        words(ui, v);
     }
     ui.add_space(6.0);
+}
+
+fn words(ui: &mut Ui, v: &mut View) {
+    ui.add_space(2.0);
+    ui.horizontal_wrapped(|ui| match v.screen().map(|m| m.name.clone()) {
+        Some(name) => one(ui, v, &name),
+        None => all(ui, v),
+    });
 }
 
 /// What can be done with one screen as a whole.
 fn one(ui: &mut Ui, v: &mut View, name: &str) {
     let Some(key) = v.target.clone() else { return };
     let color = pal(ui).soft;
-    ui.label(RichText::new(format!("You are changing only {name}.")).color(color));
+    ui.label(RichText::new(format!("Your changes only go to {name}.")).color(color));
     let list: Vec<(String, String)> = (v.settings.profiles.iter())
         .map(|p| (p.id.clone(), p.name.clone()))
         .collect();
@@ -103,7 +115,7 @@ fn all(ui: &mut Ui, v: &mut View) {
         .filter(|m| v.settings.own.contains_key(&m.key) || v.settings.skip.contains(&m.key))
         .count();
     if alone == 0 {
-        let text = "You are changing all screens together. Click one to change only that one.";
+        let text = "Your changes go to all screens. Click one to change only that one.";
         ui.label(RichText::new(text).color(color));
         return;
     }

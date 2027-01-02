@@ -3,7 +3,7 @@
 use super::pages::setup::Part;
 use crate::display::{Control, Feature, Link, Monitor};
 use crate::ipc::{Method, Phase, Stats};
-use crate::presets::{Library, Look};
+use crate::presets::{user::Preset, Library, Look};
 use crate::profile::Profile;
 use crate::state::{FilterState, Settings, Snapshot};
 
@@ -45,7 +45,25 @@ fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
     }
 }
 
-/// The open part of the filter tab, for the pictures.
+/// A filter of the user.
+pub fn own() -> Vec<(String, Preset)> {
+    let mut look = Look {
+        filter: "teal-and-amber".into(),
+        strength: 85,
+        ..Default::default()
+    };
+    let t = &mut look.tweaks;
+    (t.contrast, t.shadows, t.warmth) = (14, 22, -8);
+    let wheels = &mut t.wheels;
+    (wheels.shadows.x, wheels.shadows.y) = (18, -34);
+    (wheels.middle.x, wheels.middle.y) = (-14, 12);
+    (wheels.highlights.x, wheels.highlights.y) = (-30, 26);
+    wheels.highlights.light = 6;
+    let preset = Preset::new("Wizard night", &look).expect("a good name");
+    vec![("mine-demo".into(), preset)]
+}
+
+/// The open part of the filter settings, for the pictures.
 pub fn part() -> Part {
     match std::env::var("SCREENLUT_DEMO_PART").as_deref() {
         Ok("wheels") => Part::Wheels,
@@ -95,19 +113,18 @@ pub fn snapshot() -> Snapshot {
         monitor("Second screen", "two", false, 60.0),
     ];
     // The filters of the author are only in a release
-    let library = Library::load();
+    let mut library = Library::load();
+    library.add_own(own());
     let pick = |wanted: &str, other: &str| {
         let found = library.find(wanted).is_some();
         let filter = if found { wanted } else { other }.to_string();
-        Look {
-            filter,
-            strength: 85,
-            ..Default::default()
-        }
+        let mut look = library.find(&filter).expect("always there").look();
+        look.strength = 85;
+        look
     };
     for (name, look) in [
         ("Every day", pick("subham-fav-15", "fresh-day")),
-        ("Wizard film night", pick("subham-fav-1", "teal-and-amber")),
+        ("Wizard film night", pick("mine-demo", "")),
         ("Old black and white films", pick("", "black-and-white")),
     ] {
         settings.look = look;
@@ -119,11 +136,12 @@ pub fn snapshot() -> Snapshot {
     }
     settings.start_profile = Some("profile-0".into());
     settings.profiles[1].clone().load(&mut settings, &monitors);
-    let wheels = &mut settings.look.tweaks.wheels;
-    (wheels.shadows.x, wheels.shadows.y) = (18, -34);
-    (wheels.middle.x, wheels.middle.y) = (-14, 12);
-    (wheels.highlights.x, wheels.highlights.y) = (-30, 26);
-    wheels.highlights.light = 6;
+    if has("LOCKED") {
+        settings.look = pick("subham-fav-3", "warm-evening");
+    }
+    if has("CHANGED") || has("QUESTION") {
+        settings.look.tweaks.saturation = 12;
+    }
     let mut filter = FilterState::On(vec![stats("one", 24.0, 51_840), stats("two", 0.0, 312)]);
     if has("ONE") {
         settings

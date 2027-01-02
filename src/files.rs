@@ -11,6 +11,10 @@ pub fn home() -> PathBuf {
     if let Some(path) = std::env::var_os("SCREENLUT_HOME") {
         return PathBuf::from(path);
     }
+    // A test never touches the files of the user
+    if cfg!(test) {
+        return std::env::temp_dir().join(format!("screenlut-test-{}", std::process::id()));
+    }
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir)

@@ -1,9 +1,13 @@
 //! The window. It only exists while it is open and asks `core` for everything that lasts.
 
+mod cards;
 mod demo;
 mod dialogs;
+#[cfg(test)]
+mod flow;
 mod icons;
 mod live;
+mod own;
 mod pages;
 mod parts;
 mod previews;
@@ -16,7 +20,7 @@ mod wheel;
 use crate::ipc::{self, Quality};
 use crate::state::{FilterState, ToUi, Trouble};
 use eframe::egui;
-use pages::setup::{self, Tab};
+use pages::setup::Tab;
 use pages::Page;
 use parts::*;
 use std::sync::mpsc::{channel, Receiver};
@@ -32,7 +36,7 @@ pub fn run(page: Option<String>, demo: bool) -> i32 {
             .with_inner_size(if demo && demo::has("NARROW") {
                 [780.0, 620.0]
             } else {
-                [1240.0, 820.0]
+                [1360.0, 860.0]
             })
             .with_min_inner_size([780.0, 520.0]),
         ..Default::default()
@@ -65,9 +69,13 @@ impl Window {
         let mut view = View::new(page, demo);
         let mut inbox = None;
         if demo {
+            view.library.add_own(demo::own());
             view.take(demo::snapshot());
             view.part = demo::part();
             view.target = demo::has("ONE").then(|| "two".into());
+            if demo::has("QUESTION") {
+                view.choose("warm-evening");
+            }
         } else {
             let (send, receive) = channel();
             let ctx = cc.egui_ctx.clone();
@@ -275,19 +283,6 @@ impl eframe::App for Window {
             .show(ui, |ui| sidebar::show(ui, &mut self.view));
         self.look_for_update(ui.ctx());
         let setup = self.view.page == Page::Setup;
-        self.view.side_preview = ui.available_width() > 860.0;
-        if setup && self.view.tab.has_preview() && self.view.side_preview {
-            egui::Panel::right("preview")
-                .resizable(false)
-                .show_separator_line(false)
-                .exact_size(310.0)
-                .frame(
-                    egui::Frame::new()
-                        .fill(t.panel)
-                        .inner_margin(egui::Margin::symmetric(16, 18)),
-                )
-                .show(ui, |ui| setup::preview_panel(ui, &mut self.view));
-        }
         egui::CentralPanel::default_margins()
             .frame(
                 egui::Frame::new()
@@ -297,12 +292,13 @@ impl eframe::App for Window {
             .show(ui, |ui| {
                 self.notices(ui);
                 self.update_notice(ui);
-                if setup {
-                    setup::header(ui, &mut self.view);
-                }
                 let v = &mut self.view;
+                if setup {
+                    // Each of its columns scrolls by itself
+                    return pages::show(ui, v);
+                }
                 egui::ScrollArea::vertical()
-                    .id_salt(format!("{:?} {:?} {:?}", v.page, v.tab, v.part))
+                    .id_salt(format!("{:?}", v.page))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         // Room for the scroll bar, and no endless lines on a wide screen
@@ -313,6 +309,7 @@ impl eframe::App for Window {
             });
         let ctx = ui.ctx().clone();
         self.guide(&ctx);
+        own::question(&ctx, &mut self.view);
         self.show_toast(&ctx);
         self.view.flush();
     }

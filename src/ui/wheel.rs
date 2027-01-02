@@ -25,7 +25,7 @@ pub fn wheel(ui: &mut Ui, title: &str, about: &str, value: &mut Wheel) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             ui.label(egui::RichText::new("Light").size(12.5).color(t.soft));
-            slider(ui, &mut value.light, -100..=100, "");
+            slider(ui, "Light", &mut value.light, -100..=100, "");
         });
         hint(ui, about);
     });

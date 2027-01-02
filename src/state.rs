@@ -28,6 +28,15 @@ pub struct Auto {
 }
 
 impl Auto {
+    /// The same, apart from settings that belong to an own filter.
+    pub fn is_same_choice(&self, other: &Auto) -> bool {
+        let same = |a: &Mode, b: &Mode| {
+            a.look.is_same_choice(&b.look)
+                && (a.brightness, a.contrast) == (b.brightness, b.contrast)
+        };
+        self.on == other.on && same(&self.sdr, &other.sdr) && same(&self.hdr, &other.hdr)
+    }
+
     /// What it sets inside a monitor for this kind of picture.
     pub fn values(&self, hdr: bool) -> impl Iterator<Item = (Feature, i32)> {
         let mode = if hdr { &self.hdr } else { &self.sdr };
@@ -102,6 +111,8 @@ pub struct Settings {
     pub was_on: bool,
     pub welcomed: bool,
     pub look: Look,
+    /// How looks are saved, see `upgrade`
+    pub looks: u32,
     /// Monitors with a look of their own, which also wins over auto mode
     pub own: BTreeMap<String, Look>,
     pub favourites: Vec<String>,
@@ -146,6 +157,7 @@ impl Default for Settings {
             was_on: false,
             welcomed: false,
             look: Look::default(),
+            looks: 0,
             own: BTreeMap::new(),
             favourites: Vec::new(),
             basic: false,
@@ -189,24 +201,27 @@ impl Settings {
         if std::mem::take(&mut self.basic) {
             self.quality = Quality::Basic;
         }
-        let looks = [
-            &mut self.look,
-            &mut self.auto.sdr.look,
-            &mut self.auto.hdr.look,
-        ];
-        let in_profiles = self.profiles.iter_mut().flat_map(|p| {
-            [&mut p.look, &mut p.auto.sdr.look, &mut p.auto.hdr.look]
-                .into_iter()
-                .chain(p.own.values_mut())
-        });
-        for look in looks
-            .into_iter()
-            .chain(self.own.values_mut())
-            .chain(in_profiles)
-        {
+        for look in self.looks_mut() {
             *look = std::mem::take(look).limited();
         }
         self
+    }
+
+    /// Every look, in use or saved.
+    pub fn looks_mut(&mut self) -> impl Iterator<Item = &mut Look> {
+        let saved = self.profiles.iter_mut().chain(self.last.as_deref_mut());
+        [&mut self.look]
+            .into_iter()
+            .chain([&mut self.auto.sdr.look, &mut self.auto.hdr.look])
+            .chain(self.own.values_mut())
+            .chain(saved.flat_map(Profile::looks_mut))
+    }
+
+    /// A saved filter has the same settings wherever it is used.
+    pub fn sync(&mut self, saved: &Look) {
+        for look in self.looks_mut().filter(|l| l.filter == saved.filter) {
+            *look = saved.clone();
+        }
     }
 
     /// The look that is used for this kind of picture.

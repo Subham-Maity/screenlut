@@ -4,7 +4,6 @@ use super::app::{teller, App};
 use super::{foreground, hotkeys, startup, LEAVE};
 use crate::display::{Feature, Monitor};
 use crate::ipc::Quality;
-use crate::presets::Look;
 use crate::profile::{Profile, MONITOR_DEFAULT};
 use crate::state::Settings;
 use std::collections::BTreeMap;
@@ -79,11 +78,7 @@ impl App {
         let Some(entry) = self.library.find(id) else {
             return;
         };
-        let look = Look {
-            filter: entry.id.clone(),
-            strength: entry.strength,
-            tweaks: Default::default(),
-        };
+        let look = entry.look();
         let main = self.manager.monitors().first();
         *self.settings.look_on_mut(main) = look;
         if let Some(m) = main {

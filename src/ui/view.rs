@@ -1,6 +1,7 @@
 //! What the window remembers, and its line to `core`.
 
-use super::pages::setup::{Part, Show, Tab};
+use super::own::Step;
+use super::pages::setup::{Part, Tab};
 use super::pages::Page;
 use super::parts::{button, Kind};
 use super::previews::Previews;
@@ -12,19 +13,25 @@ use crate::profile::{Profile, MONITOR_DEFAULT};
 use crate::state::{Action, FilterState, FromUi, Settings, Snapshot};
 use eframe::egui;
 
+/// A name that is being typed, and for what. Without an ID it is for something new.
+#[derive(Debug, Default)]
+pub struct Naming {
+    pub id: Option<String>,
+    /// The filter it was asked for. With another one on the screen the question is over.
+    pub about: String,
+    pub text: String,
+}
+
 pub struct View {
     pub page: Page,
+    /// The column a narrow window shows
     pub tab: Tab,
-    /// The open part of the fine-tuning
+    /// The part of the filter settings that is open at the start
     pub part: Part,
-    /// Which filters the gallery shows
-    pub show: Show,
     /// The screen that is being changed. `None` means all of them.
     pub target: Option<String>,
     /// Where the preview changes from before to after, 0 to 1
     pub divider: f32,
-    /// There is room for the preview next to the settings
-    pub side_preview: bool,
     /// The last word of `core`
     pub snap: Snapshot,
     /// What the pages change. `flush` sends it when it differs.
@@ -41,10 +48,14 @@ pub struct View {
     pub guide: bool,
     /// The button that waits for a second click
     confirm: Option<String>,
-    /// The name field for saving or renaming, and for which preset
-    pub naming: Option<(Option<String>, String)>,
+    /// The name field for a filter
+    pub naming: Option<Naming>,
+    /// The same for a filter that begins with the normal picture
+    pub new_filter: Option<String>,
     /// The same for a profile
-    pub naming_profile: Option<(Option<String>, String)>,
+    pub naming_profile: Option<Naming>,
+    /// Waits until the user has decided about unsaved changes
+    pub step: Option<Step>,
     /// The hotkey that is being pressed right now
     pub recording: Option<Action>,
     pub new_program: String,
@@ -56,10 +67,8 @@ impl View {
             page,
             tab,
             part: Part::default(),
-            show: Show::default(),
             target: None,
             divider: 0.5,
-            side_preview: true,
             snap: Snapshot::default(),
             settings: Settings::default(),
             sent: Settings::default(),
@@ -72,7 +81,9 @@ impl View {
             guide: false,
             confirm: None,
             naming: None,
+            new_filter: None,
             naming_profile: None,
+            step: None,
             recording: None,
             new_program: String::new(),
         };
@@ -222,11 +233,7 @@ impl View {
         let Some(entry) = self.library.find(id).filter(|e| e.usable) else {
             return;
         };
-        let new = Look {
-            filter: id.into(),
-            strength: entry.strength,
-            ..Default::default()
-        };
+        let new = entry.look();
         let same = self.look().filter == id;
         let look = if same { self.look().clone() } else { new };
         let on = self.snap.filter.is_wanted();
@@ -305,6 +312,9 @@ impl View {
     }
 
     pub fn save_profile(&mut self, id: &str) {
+        if !self.save_filters() {
+            return;
+        }
         let (now, on) = (self.settings.clone(), self.snap.filter.is_wanted());
         if let Some(profile) = self.settings.profile_mut(id) {
             profile.save(&now, &self.snap.monitors, on);
@@ -312,21 +322,49 @@ impl View {
         }
     }
 
-    pub fn new_profile(&mut self, name: &str) -> Result<(), String> {
+    /// Asks for the name of a new profile, with the filter's name as a suggestion.
+    pub fn name_new_profile(&mut self) {
+        let text = match self.is_bare() {
+            true => String::new(),
+            false => self.library.name(&self.look().filter).to_string(),
+        };
+        self.naming_profile = Some(Naming {
+            text,
+            ..Default::default()
+        });
+    }
+
+    pub fn new_profile(&mut self, name: &str) -> bool {
+        if !self.save_filters() {
+            return false;
+        }
         let on = self.snap.filter.is_wanted();
-        let profile = Profile::new(name, &self.settings, &self.snap.monitors, on)?;
+        let profile = match Profile::new(name, &self.settings, &self.snap.monitors, on) {
+            Ok(profile) => profile,
+            Err(problem) => {
+                self.say = Some(problem);
+                return false;
+            }
+        };
         self.settings.profile = Some(profile.id.clone());
         self.settings.profiles.push(profile);
         self.say = Some(self.saved());
-        Ok(())
+        true
     }
 
-    pub fn rename_profile(&mut self, id: &str, name: &str) -> Result<(), String> {
-        let name = clean_name(name)?;
-        if let Some(profile) = self.settings.profile_mut(id) {
-            profile.name = name;
+    pub fn rename_profile(&mut self, id: &str, name: &str) -> bool {
+        match clean_name(name) {
+            Ok(name) => {
+                if let Some(profile) = self.settings.profile_mut(id) {
+                    profile.name = name;
+                }
+                true
+            }
+            Err(problem) => {
+                self.say = Some(problem);
+                false
+            }
         }
-        Ok(())
     }
 
     /// Says so when a monitor could not be part of it.
@@ -336,7 +374,7 @@ impl View {
             .map(|m| m.name.as_str())
             .collect();
         if silent.is_empty() {
-            "Saved: the filter, the screen settings and HDR.".into()
+            "Saved: the filter and the monitor settings.".into()
         } else {
             format!(
                 "Saved, but without the settings inside {}. It hasn't answered yet.",

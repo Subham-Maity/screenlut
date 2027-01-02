@@ -1,12 +1,13 @@
 //! What is not part of a profile: start, HDR, programs without the filter, updates, the end.
 
+use super::setup::auto;
 use crate::files;
 use crate::ipc::{Anchor, Quality};
 use crate::state::FromUi;
 use crate::ui::parts::*;
 use crate::ui::update::{self, Update};
 use crate::ui::view::View;
-use eframe::egui::{TextEdit, Ui};
+use eframe::egui::{ComboBox, TextEdit, Ui};
 
 pub fn page(ui: &mut Ui, v: &mut View) {
     title_row(
@@ -25,6 +26,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             "Runs quietly in the tray.",
             &mut v.settings.start_with_windows,
         );
+        start(ui, v);
         toggle_setting(
             ui,
             "Turn the filter on again at the start",
@@ -48,6 +50,7 @@ pub fn page(ui: &mut Ui, v: &mut View) {
     updates(ui, v);
     card(ui, |ui| {
         card_title(ui, "HDR");
+        auto::show(ui, v);
         toggle_setting(
             ui,
             "HDR off at shutdown",
@@ -95,6 +98,32 @@ pub fn page(ui: &mut Ui, v: &mut View) {
             },
         );
     });
+}
+
+/// Which profile the app begins with.
+fn start(ui: &mut Ui, v: &mut View) {
+    setting(
+        ui,
+        "Start with a profile",
+        "Used each time ScreenLUT starts.",
+        |ui| {
+            let list: Vec<(String, String)> = (v.settings.profiles.iter())
+                .map(|p| (p.id.clone(), p.name.clone()))
+                .collect();
+            let value = &mut v.settings.start_profile;
+            let now = list.iter().find(|(id, _)| Some(id) == value.as_ref());
+            ComboBox::from_id_salt("start profile")
+                .width(ui.available_width().min(220.0))
+                .selected_text(now.map_or("No profile", |(_, name)| name))
+                .truncate()
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(value, None, "No profile");
+                    for (id, name) in &list {
+                        ui.selectable_value(value, Some(id.clone()), name);
+                    }
+                });
+        },
+    );
 }
 
 const QUALITIES: [(Quality, &str, &str); 4] = [
