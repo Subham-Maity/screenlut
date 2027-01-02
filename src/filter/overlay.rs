@@ -1,5 +1,6 @@
 //! The window that shows the filtered picture. Clicks go through it and captures don't see it.
 
+use super::above::Above;
 use super::gpu::{made, Gpu};
 use std::sync::Once;
 use windows::core::{w, Error, Interface, Result, PCWSTR};
@@ -22,6 +23,7 @@ pub struct Overlay {
     ready: HANDLE,
     waiting: bool,
     visible: bool,
+    above: Above,
     // Kept alive for as long as the window exists
     _composition: (
         IDCompositionDevice,
@@ -140,6 +142,7 @@ impl Overlay {
             ready,
             waiting: false,
             visible: false,
+            above: Above::new(),
             _composition: (composition, root, visual),
         })
     }
@@ -199,13 +202,16 @@ impl Overlay {
         unsafe { SetWindowPos(self.window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags) }
     }
 
-    /// A window that doesn't read its messages counts as frozen.
-    pub fn read_messages(&self) {
+    /// A window that doesn't read its messages counts as frozen. New windows are told here too.
+    pub fn read_messages(&mut self) {
         unsafe {
             let mut message = MSG::default();
             while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                 DispatchMessageW(&message);
             }
+        }
+        if self.above.is_covered(self.window) {
+            self.stay_on_top();
         }
     }
 }
