@@ -50,7 +50,11 @@ One setting can move others. Low blue light, for example, also changes the colou
 
 ## Profiles
 
-A profile holds the look, the looks of single monitors, the look for HDR and the monitor values. "Monitor default" is built in and empty. It is a copy, so changes in the window stay apart until they are saved. Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
+A profile holds the look, the looks of single monitors, the look for HDR and the monitor values. "Monitor default" is built in and empty. It is a copy, so changes in the window stay apart until they are saved.
+
+An own filter keeps its settings in its file. A look that uses it holds the same settings, so the running filter never has to read the file again. Saving a filter writes the file and every look that uses it (`Settings::sync`), so a filter is the same in all profiles. Filters of the app only have a strength. Looks from before version 0.4 are turned into own filters once (`src/upgrade.rs`).
+
+Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
 
 ## Updates
 

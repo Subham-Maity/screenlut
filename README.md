@@ -20,7 +20,7 @@ Runs on Windows 10 and 11. No account, no subscription, no admin rights.
 [**Good to know**](#good-to-know) ·
 [**FAQ**](#faq)
 
-<img src="assets/screenshots/filters.png" alt="Profiles at the left, screens and ready filters in the middle, and a preview of before and after at the right" width="880" />
+<img src="assets/screenshots/filters.png" alt="Profiles at the left, then three columns: filters, the settings of the filter, and the settings of the monitor" width="880" />
 
 </div>
 
@@ -72,19 +72,20 @@ Windows may warn you the first time, because the files are not signed. Click **M
 
 1. **Install and open it.** The window opens, and a small icon appears in the tray.
 2. **Choose a screen** at the top, or all of them.
-3. **Pick a filter.** The screen changes at once, and the preview shows before and after. Steps 2 to 4 are for your own touch.
-4. **Save it as a profile** with a name, for example of the film. **Make default** starts the app with it.
+3. **Pick a filter.** The screen changes at once, and its settings open next to it. Filters of the app can't be changed: click **Make my own version** for your own touch.
+4. **Save a profile** with a name, for example of the film. Under **Settings**, the app can start with it.
 5. **Close the window.** The filter stays on, and the app keeps working in the tray.
 
 Lost? `Ctrl+Alt+Shift+Backspace` always brings the normal picture back.
 
 ## Features
 
-### One clear order, from top to bottom
+### Everything on one page
 
 - **First the screen:** a card for each connected monitor, and one for all of them. The chosen one is marked, so you always know what you change.
-- **Then four steps:** **1. Filter**, **2. Fine-tune**, **3. Screen** and **4. HDR**. Step 1 is enough for most films.
-- **All in one:** the most used settings of all steps next to each other.
+- **Filters:** click one, and it is on the screen.
+- **Filter settings:** the colours of that filter, right next to it.
+- **Monitor settings:** what is inside the screen itself, like its own buttons. So you always know which brightness is which.
 - **Reset everything** is always at the top, and **Bring it back** undoes it.
 
 <div align="center">
@@ -93,10 +94,10 @@ Lost? `Ctrl+Alt+Shift+Backspace` always brings the normal picture back.
 
 ### A profile for every film
 
-- **Holds everything:** the filter with your changes, the settings of each screen, and the look for HDR.
+- **Holds everything:** which filter is used on each screen, the settings inside the monitors, and another filter for HDR if you want one.
 - **Monitor default** is always there: no filter, and every monitor with its own settings.
 - **On one screen only:** choose a screen, then **Use a profile here**.
-- **Quick to change:** from the list, the tray menu, or with `Ctrl+Alt+P`. One profile can be the default at the start.
+- **Quick to change:** from the list, the tray menu, or with `Ctrl+Alt+P`. The app can start with one of them.
 
 Profiles never switch HDR or change the volume.
 
@@ -104,7 +105,7 @@ Profiles never switch HDR or change the volume.
 
 - **32 favourites of the developer** in the downloads of this page: "Subham's Fav 1" to "Subham's Fav 32". Use them, change them, and save your version.
 - **Eight starter filters:** Teal and Amber, Warm Evening, Cool Night, Soft Fade, Deep Contrast, Fresh Day, Pale Steel, and Black and White.
-- **Your own filters:** save a look with a name, and export or import it as a file.
+- **Your own filters:** begin with a ready filter or with the normal picture. Each filter keeps its own settings, and a saved change reaches every profile that uses it. Export and import them as files.
 - **Your own LUTs:** import `.cube` files from your editing program.
 
 ### Colour grading as in film editing
@@ -131,18 +132,14 @@ Profiles never switch HDR or change the volume.
 The app asks each monitor what it supports and shows only that.
 
 <div align="center">
-<img src="assets/screenshots/screens.png" alt="Picture and colour settings inside one monitor" width="760" />
+<img src="assets/screenshots/built-in.png" alt="A filter of the app, with the button to make an own version, and the monitor settings next to it" width="760" />
 </div>
 
 ### HDR without the menus
 
 - **One switch per monitor,** and a slider for how bright normal programs are while HDR is on.
 - **The same filters in HDR:** highlights keep their brightness.
-- **Another look for HDR:** one look and one set of monitor values for SDR, another one for HDR.
-
-<div align="center">
-<img src="assets/screenshots/hdr.png" alt="One look for SDR and another one for HDR" width="760" />
-</div>
+- **Another filter for HDR:** one filter and one set of monitor values for SDR, another one for HDR. You find it under **Settings**.
 
 ### Made to get out of the way
 
@@ -174,11 +171,13 @@ The app asks each monitor what it supports and shows only that.
 
 ## Screenshots
 
-| All in one | Single colours |
+| Changing an own filter | Single colours |
 |---|---|
-| <img src="assets/screenshots/all.png" alt="The most used settings of all steps side by side" /> | <img src="assets/screenshots/single-colours.png" alt="Shade, strength and light of single colours" /> |
-| **Fine-tune** | **Settings** |
-| <img src="assets/screenshots/fine-tune.png" alt="Sliders for light and colour" /> | <img src="assets/screenshots/settings.png" alt="Settings: start with Windows, quality, updates and more" /> |
+| <img src="assets/screenshots/changed.png" alt="A changed filter with the buttons Save filter, Save as new and Undo" /> | <img src="assets/screenshots/single-colours.png" alt="Shade, strength and light of single colours" /> |
+| **Monitor default** | **Settings** |
+| <img src="assets/screenshots/monitor-default.png" alt="No filter, and every screen with its own settings" /> | <img src="assets/screenshots/settings.png" alt="Settings: start with Windows, quality, updates and more" /> |
+| **Nothing is lost by accident** | **Small window** |
+| <img src="assets/screenshots/question.png" alt="A question before unsaved changes of a filter would be lost" /> | <img src="assets/screenshots/narrow.png" alt="In a small window the three columns are tabs with the same names" /> |
 | **Light theme** | **First start** |
 | <img src="assets/screenshots/light.png" alt="Filters in the light theme" /> | <img src="assets/screenshots/welcome.png" alt="Welcome window of the first start" /> |
 
