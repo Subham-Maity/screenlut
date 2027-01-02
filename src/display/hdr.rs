@@ -12,6 +12,10 @@ const SET_HDR: i32 = 16;
 /// Not documented by Microsoft. Several free tools use it. When it fails, the slider is hidden.
 const SET_WHITE: i32 = 0xFFFF_FFEE_u32 as i32;
 
+/// The filter was closed a moment ago, and the graphics driver has to be done with it. Switching
+/// HDR off while it was running reset the driver.
+const AFTER_FILTER: Duration = Duration::from_millis(1000);
+
 pub const WHITE_RANGE: (i32, i32) = (80, 480);
 
 #[repr(C)]
@@ -104,6 +108,7 @@ pub fn set(t: &Target, on: bool) -> Result<(), String> {
         header: header(kind, size_of::<Switch>(), t.adapter, t.id),
         on: on as u32,
     };
+    std::thread::sleep(AFTER_FILTER);
     let code = unsafe { DisplayConfigSetDeviceInfo(&request.header) };
     if code != 0 {
         return Err(format!("Windows refused to change HDR (error {code})."));

@@ -1,34 +1,21 @@
-This version fixes the flickering filter and the screens after sleep, and puts the window in a clear order. Updates now work inside the app.
+This version fixes the grey screen after switching HDR, the dark flash of the filter, and the stop of the film when you pick another filter.
 
 ## What was fixed
 
 | Problem | Cause | Now |
 |---|---|---|
-| The filter went away for a moment and came back | Black bars and dark scenes looked like protected video, so ScreenLUT hid the filter for a moment to check | Black bars are recognised. The filter stays on over video players, and the check in browsers is rare |
-| The filter started again when you picked a profile or plugged in a device | Every change restarted it | A running filter only changes its colours |
-| A screen could stay black after the display was turned off or after sleep | The exact cause is not proven. ScreenLUT put the filter on and asked the monitors many questions in the moment they woke up | It leaves the screens alone while they are off and until a few seconds after they wake up |
-| "Your monitor settings were not put back last time" at every start | One HDR value can't be written while HDR is off | It is only offered when it can be put back |
-| Slow laptops without a graphics card | One quality for all PCs | New **Light** quality, chosen by itself |
-| **Basic** tinted screens that should have no filter | It always covers all screens | It stays off when no screen should have a filter |
+| After switching HDR on, a grey picture covered the screen and stayed | Windows gave only black pictures of the screen, and ScreenLUT put them over everything | The filter goes away before HDR is switched and comes back after about 6 seconds. Black pictures of a screen that isn't black are noticed, and the capture starts again |
+| The graphics driver restarted when HDR went off | On the test PC it happened while the filter was running, and not without it | The filter is closed first, also when HDR is turned off as Windows shuts down |
+| The filter hung after a change of the display | It opened the capture again every few milliseconds, without end | It waits until the display is quiet, then starts again |
+| A short dark flash when the filter started, or when a player went to full screen | The first picture that Windows gives is empty, and it was shown | It is never shown |
+| The film stopped for a moment when you picked another filter | The film waited while the new filter was calculated | The film goes on, and the new filter appears when it is ready |
+| The monitor could be dark for a long time after switching HDR | Not proven. ScreenLUT asked the monitor for its settings in the same moment | It asks nothing until some seconds after the switch |
 
-## What is new
-
-**A clear order**
-- Screen cards at the top: all screens, or only one. You always see which one you change
-- Four steps below: **1. Filter**, **2. Fine-tune**, **3. Screen**, **4. HDR**, and **All in one** for the most used settings
-
-**Profiles**
-- **Monitor default** is always there: no filter, and every monitor with its own settings
-- **Use a profile here** puts a profile on one screen only
-- **Reset everything** is always at the top, **Reset this screen** is next to the chosen screen, and **Bring it back** undoes a reset
-
-**Updates in the app**
-- **Settings**, **Check now**, then **Install and restart**
-- A daily check is possible. It is off until you turn it on
+**Please switch HDR inside ScreenLUT** (**3. Screen**, **HDR**) while a filter is on. With the Windows settings or `Win+Alt+B`, ScreenLUT can't close the filter in time. Turn the filter off first in that case.
 
 ## How to update
 
-From 0.2.0 or 0.1.0, one last time by hand: choose **Exit** in the tray menu of ScreenLUT, then run the new installer. Your settings, profiles and filters stay. Later versions can be installed inside the app.
+From 0.3.0: **Settings**, **Check now**, then **Install and restart**. From an older version: choose **Exit** in the tray menu of ScreenLUT, then run the new installer. Your settings, profiles and filters stay.
 
 ## Download
 

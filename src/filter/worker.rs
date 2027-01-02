@@ -2,87 +2,32 @@
 //! own connection to the graphics card and its own pace.
 
 use super::black::BlackWatch;
+use super::blind::{self, Blind};
 use super::capture::{self, Capture, Next};
-use super::gpu::{self, is_reset, Gpu, Output, Shape};
+use super::gpu::{self, is_reset, Gpu, Shape};
 use super::overlay::Overlay;
 use super::protected::{Advice, Judge, Sight};
 use super::renderer::{is_hdr, Renderer, Scene};
-use super::timing::{now, GpuClock, Meter, Patience};
+use super::shared::{Shared, Worker};
+use super::timing::{now, refresh_ms, GpuClock, Meter, Patience};
 use super::window;
-use crate::ipc::{Anchor, FromFilter, Phase, Quality, Setup, Stats};
-use crate::presets::Library;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use std::sync::mpsc::Sender;
-use std::sync::{Arc, Mutex};
+use crate::ipc::{Anchor, FromFilter, Method, Phase, Quality};
+use crate::presets::{Library, Ready};
+use std::sync::atomic::Ordering::Relaxed;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use windows::core::{Result, HSTRING};
-use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
-
-/// What the main thread and the workers share.
-pub struct Shared {
-    setup: Mutex<Arc<Setup>>,
-    version: AtomicU64,
-    pub stop: AtomicBool,
-    started: Instant,
-}
-
-impl Shared {
-    pub fn new(setup: Setup) -> Self {
-        Self {
-            setup: Mutex::new(Arc::new(setup)),
-            version: AtomicU64::new(1),
-            stop: AtomicBool::new(false),
-            started: Instant::now(),
-        }
-    }
-
-    pub fn change(&self, setup: Setup) {
-        *self.setup.lock().unwrap() = Arc::new(setup);
-        self.version.fetch_add(1, Relaxed);
-    }
-
-    fn time(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
-    }
-}
-
-/// One worker as the main thread sees it.
-pub struct Worker {
-    beat: AtomicU64,
-    pub stats: Mutex<Stats>,
-}
-
-impl Worker {
-    pub fn new(display: &str) -> Self {
-        Self {
-            beat: AtomicU64::new(0),
-            stats: Mutex::new(Stats {
-                display: display.into(),
-                ..Default::default()
-            }),
-        }
-    }
-
-    /// Frozen for too long? Starting and waiting may take longer than drawing.
-    pub fn is_stuck(&self, shared: &Shared) -> bool {
-        let most = match self.stats.lock().unwrap().phase {
-            Phase::Failed => return false,
-            Phase::Starting | Phase::Waiting => 6000,
-            // A busy graphics card can take a moment, and starting again would be seen
-            _ => 1500,
-        };
-        shared.time().saturating_sub(self.beat.load(Relaxed)) > most
-    }
-
-    fn set(&self, phase: Phase) {
-        self.stats.lock().unwrap().phase = phase;
-    }
-}
+use windows::core::Result;
+use windows::Win32::Graphics::Dxgi::IDXGIFactory1;
 
 enum End {
     Stop,
+    /// This display has to do without the filter now
+    Skip,
     /// The display changed, so everything is made again
     Again,
+    /// The capture gives nothing although the screen shows something
+    Blind,
 }
 
 /// Capturing ends for a moment when a player goes to full screen. The last picture stays on the
@@ -90,39 +35,98 @@ enum End {
 const BRIDGE: Duration = Duration::from_millis(700);
 /// The light quality waits this long between two pictures. Films have fewer than that.
 const LIGHT_PAUSE: Duration = Duration::from_millis(30);
+/// After a change of the display nothing touches it until it has stayed the same for so long. A
+/// graphics driver that is busy with HDR can crash otherwise.
+const QUIET: Duration = Duration::from_millis(1500);
+/// A capture that ends this soon wasn't a good one
+const SHORT: Duration = Duration::from_millis(300);
+const MOST_SHORT: u32 = 3;
+const LOOK_AT_DISPLAY: Duration = Duration::from_millis(250);
+/// So many bad sessions one after another, and this display goes on without the filter
+const MOST_TRIES: u32 = 4;
+/// A session that lasted this long was a good one
+const GOOD: Duration = Duration::from_secs(60);
 
-pub fn run(output: Output, shared: Arc<Shared>, me: Arc<Worker>, tell: Sender<FromFilter>) {
+pub fn run(name: String, shared: Arc<Shared>, me: Arc<Worker>, tell: Sender<FromFilter>) {
+    let fail = |problem: String| {
+        let mut stats = me.stats.lock().unwrap();
+        stats.phase = Phase::Failed;
+        stats.problem = problem;
+    };
+    let (mut tries, mut blind, mut was_reset) = (0, 0, false);
     while !shared.stop.load(Relaxed) {
         me.beat.store(shared.time(), Relaxed);
-        if shared.setup.lock().unwrap().skip.contains(&output.name) {
+        if shared.setup.lock().unwrap().skip.contains(&name) {
             me.set(Phase::Skipped);
             std::thread::sleep(Duration::from_millis(100));
             continue;
         }
         me.set(Phase::Starting);
-        match session(&output, &shared, &me, &tell) {
+        let began = Instant::now();
+        let before = gpu::factory();
+        // The other way to capture, when this one gave nothing twice
+        let end = session(&name, blind >= 2, &shared, &me, &tell);
+        if began.elapsed() > GOOD {
+            (tries, blind) = (0, 0);
+        }
+        match end {
             Ok(End::Stop) => return,
-            Ok(End::Again) => me.set(Phase::Waiting),
+            Ok(End::Skip) => continue,
+            Ok(End::Again) => {}
+            Ok(End::Blind) => {
+                (tries, blind) = (tries + 1, blind + 1);
+                if tries >= MOST_TRIES {
+                    return fail("Windows gives only black pictures of this screen.".into());
+                }
+            }
             Err(e) if is_reset(e.code()) => {
-                let _ = tell.send(FromFilter::DriverReset);
-                return;
+                // A switch to HDR can do this once. Everything else is for `core` to decide.
+                let moved = before.is_ok_and(|f| unsafe { !f.IsCurrent().as_bool() });
+                if was_reset || !moved {
+                    let _ = tell.send(FromFilter::DriverReset);
+                    return;
+                }
+                was_reset = true;
             }
             Err(e) if capture::is_temporary(e.code()) => {
                 me.set(Phase::Waiting);
                 std::thread::sleep(Duration::from_millis(200));
+                continue;
             }
             Err(e) => {
-                let mut stats = me.stats.lock().unwrap();
-                stats.phase = Phase::Failed;
-                stats.problem = e.message();
-                return;
+                tries += 1;
+                if tries >= MOST_TRIES {
+                    return fail(e.message());
+                }
             }
+        }
+        me.set(Phase::Waiting);
+        wait_for_quiet(&name, &shared, &me);
+    }
+}
+
+fn shape(name: &str) -> Option<Shape> {
+    gpu::output(name).ok()??.shape().ok()
+}
+
+/// Waits until the display has stopped changing.
+fn wait_for_quiet(name: &str, shared: &Shared, me: &Worker) {
+    let (mut last, mut since) = (shape(name), Instant::now());
+    while !shared.stop.load(Relaxed) && (last.is_none() || since.elapsed() < QUIET) {
+        me.beat.store(shared.time(), Relaxed);
+        std::thread::sleep(Duration::from_millis(150));
+        let now = shape(name);
+        if now != last {
+            (last, since) = (now, Instant::now());
         }
     }
 }
 
 struct Session<'a> {
-    output: &'a Output,
+    name: &'a str,
+    /// Tells when this session no longer knows the display
+    factory: IDXGIFactory1,
+    factory_seen: Instant,
     shared: &'a Shared,
     me: &'a Worker,
     tell: &'a Sender<FromFilter>,
@@ -130,6 +134,13 @@ struct Session<'a> {
     library: Library,
     renderer: Renderer,
     capture: Box<dyn Capture>,
+    opened: Instant,
+    short: u32,
+    blind: Blind,
+    /// A new look that is being calculated, with its version
+    coming: Option<(u64, Receiver<Option<Ready>>)>,
+    /// The version of the look on the screen
+    look: u64,
     /// Made with the first picture, because its format decides
     overlay: Option<Overlay>,
     scene: Scene,
@@ -148,15 +159,23 @@ struct Session<'a> {
 }
 
 fn session(
-    output: &Output,
+    name: &str,
+    other_way: bool,
     shared: &Shared,
     me: &Worker,
     tell: &Sender<FromFilter>,
 ) -> Result<End> {
+    let factory = gpu::factory()?;
+    let Some(output) = gpu::output(name)? else {
+        return Ok(End::Again);
+    };
     let shape = output.shape()?;
     let gpu = Gpu::on(&output.adapter)?;
-    let wanted = shared.setup.lock().unwrap().method;
-    let capture = capture::open(&gpu, output, &shape, wanted)?;
+    let wanted = match other_way {
+        true => Method::GraphicsCapture,
+        false => shared.setup.lock().unwrap().method,
+    };
+    let capture = capture::open(&gpu, &output, &shape, wanted)?;
     let clock = GpuClock::new(&gpu)?;
     let black = BlackWatch::new(&gpu)?;
     let shared_memory = gpu.shares_memory();
@@ -170,7 +189,9 @@ fn session(
         peak: shape.peak_nits,
     };
     Session {
-        output,
+        name,
+        factory,
+        factory_seen: Instant::now(),
         shared,
         me,
         tell,
@@ -178,6 +199,11 @@ fn session(
         library: Library::load(),
         renderer: Renderer::new(gpu)?,
         capture,
+        opened: Instant::now(),
+        short: 0,
+        blind: Blind::default(),
+        coming: None,
+        look: 0,
         overlay: None,
         scene,
         clock,
@@ -185,7 +211,7 @@ fn session(
         patience: Patience::default(),
         black,
         judge: Judge::default(),
-        refresh_ms: refresh_ms(&output.name),
+        refresh_ms: refresh_ms(name),
         version: 0,
         shared_memory,
         tired: false,
@@ -204,6 +230,9 @@ impl Session<'_> {
             if self.shared.stop.load(Relaxed) {
                 return Ok(End::Stop);
             }
+            if self.display_changed()? {
+                return Ok(End::Again);
+            }
             if let Some(overlay) = &mut self.overlay {
                 overlay.read_messages();
                 overlay.wait(100);
@@ -213,9 +242,12 @@ impl Session<'_> {
             let visible = self.overlay.as_ref().is_some_and(Overlay::is_visible);
             match self.capture.next(50, visible)? {
                 Next::Lost => {
-                    if !self.capture_again()? {
+                    // Opening it in the middle of a change can crash the graphics driver
+                    let moved = unsafe { !self.factory.IsCurrent().as_bool() };
+                    if moved || !self.capture_again()? {
                         return Ok(End::Again);
                     }
+                    continue;
                 }
                 Next::Nothing => {}
                 Next::Picture {
@@ -232,17 +264,26 @@ impl Session<'_> {
             let Some(picture) = self.capture.texture().cloned() else {
                 continue;
             };
+            let hdr = is_hdr(&picture);
             if fresh {
                 self.black
                     .picture(&mut self.renderer, &picture, &self.scene, !visible)?;
+            }
+            let seen = self.black.seen(self.renderer.gpu());
+            let area = self.shape.area;
+            let share = seen.map_or(0.0, |s| s.share);
+            if self
+                .blind
+                .is(Instant::now(), share, || blind::bright_points(area))
+            {
+                return Ok(End::Blind);
             }
             let sight = Sight {
                 now: Instant::now(),
                 visible,
                 flag,
-                seen: self.black.seen(self.renderer.gpu()),
+                seen,
             };
-            let area = self.shape.area;
             let advice = self.judge.look(sight, |(x, y)| {
                 let along =
                     |from: i32, to: i32, part: f32| from + ((to - from) as f32 * part) as i32;
@@ -251,16 +292,22 @@ impl Session<'_> {
                     along(area.top, area.bottom, y),
                 )
             });
-            self.update(is_hdr(&picture))?;
+            self.update(hdr)?;
             if self
                 .shared
                 .setup
                 .lock()
                 .unwrap()
                 .skip
-                .contains(&self.output.name)
+                .iter()
+                .any(|n| n == self.name)
             {
-                return Ok(End::Again);
+                return Ok(End::Skip);
+            }
+            // The first look is still being calculated, or the capture may still be empty. Until
+            // that is clear, the normal picture stays.
+            if self.look == 0 || (!visible && (seen.is_none() || self.blind.is_unsure())) {
+                continue;
             }
 
             if advice != Advice::Show {
@@ -272,10 +319,10 @@ impl Session<'_> {
                 }
             } else {
                 let hidden = self.overlay.as_ref().is_none_or(|o| !o.is_visible());
-                if fresh || hidden || drawn_version != self.version {
+                if fresh || hidden || drawn_version != self.look {
                     self.rest();
                     self.show(&picture, fresh.then_some(picture_time))?;
-                    drawn_version = self.version;
+                    drawn_version = self.look;
                     self.me.set(Phase::Running);
                 }
             }
@@ -291,29 +338,42 @@ impl Session<'_> {
         }
     }
 
+    /// Asked several times a second. Another size, place or HDR state needs a new beginning.
+    fn display_changed(&mut self) -> Result<bool> {
+        if self.factory_seen.elapsed() < LOOK_AT_DISPLAY {
+            return Ok(false);
+        }
+        self.factory_seen = Instant::now();
+        if unsafe { self.factory.IsCurrent() }.as_bool() {
+            return Ok(false);
+        }
+        self.factory = gpu::factory()?;
+        Ok(shape(self.name) != Some(self.shape))
+    }
+
     /// Opens the capture once more and keeps everything else. False when the display itself is
     /// different now, or when it takes too long.
     fn capture_again(&mut self) -> Result<bool> {
+        self.short = match self.opened.elapsed() < SHORT {
+            true => self.short + 1,
+            false => 0,
+        };
+        if self.short >= MOST_SHORT {
+            return Ok(false);
+        }
         let start = Instant::now();
         while start.elapsed() < BRIDGE && !self.shared.stop.load(Relaxed) {
             self.me.beat.store(self.shared.time(), Relaxed);
-            // Old descriptions of a display don't follow changes
-            let output = gpu::outputs()?
-                .into_iter()
-                .find(|o| o.name == self.output.name);
-            let Some(output) = output else {
+            let output = gpu::output(self.name).ok().flatten();
+            let Some(output) = output.filter(|o| o.shape().is_ok_and(|s| s == self.shape)) else {
                 return Ok(false);
             };
-            let shape = output.shape()?;
-            if shape.area != self.shape.area || shape.hdr != self.shape.hdr {
-                return Ok(false);
-            }
             let wanted = self.shared.setup.lock().unwrap().method;
-            match capture::open(self.renderer.gpu(), &output, &shape, wanted) {
+            match capture::open(self.renderer.gpu(), &output, &self.shape, wanted) {
                 Ok(new) => {
                     self.scene.rotation = new.rotation();
                     self.capture = new;
-                    self.shape = shape;
+                    self.opened = Instant::now();
                     return Ok(true);
                 }
                 Err(e) if capture::is_temporary(e.code()) => {
@@ -362,6 +422,7 @@ impl Session<'_> {
 
     /// Takes over new settings. The look depends on whether the picture is HDR.
     fn update(&mut self, hdr: bool) -> Result<()> {
+        self.take_look()?;
         let version = self.shared.version.load(Relaxed);
         if version == self.version {
             return Ok(());
@@ -377,23 +438,42 @@ impl Session<'_> {
         self.scene.anchor = match (hdr, setup.anchor) {
             (false, _) => 0.0,
             (true, Anchor::Film) => 203.0,
-            (true, Anchor::Windows) => {
-                crate::display::white_nits(&self.output.name).unwrap_or(203.0)
-            }
+            (true, Anchor::Windows) => crate::display::white_nits(self.name).unwrap_or(203.0),
         };
-        let look = setup.look(&self.output.name, hdr);
+        let look = setup.look(self.name, hdr).clone();
         if self.library.find(&look.filter).is_none() {
             // Saved a moment ago in the window
             self.library = Library::load();
         }
-        match self.library.prepare(look) {
-            Some(ready) => self.renderer.set_look(&ready)?,
+        // The film goes on with the old look until the new one is ready
+        let (send, ready) = channel();
+        let library = self.library.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(library.prepare(&look));
+        });
+        self.coming = Some((version, ready));
+        Ok(())
+    }
+
+    fn take_look(&mut self) -> Result<()> {
+        let Some((version, ready)) = &self.coming else {
+            return Ok(());
+        };
+        let Ok(ready) = ready.try_recv() else {
+            return Ok(());
+        };
+        match ready {
+            Some(ready) => {
+                self.look = *version;
+                self.renderer.set_look(&ready)?;
+            }
             None => {
                 let _ = self.tell.send(FromFilter::Failed(
                     "This filter can't be loaded. Pick another one.".into(),
                 ));
             }
         }
+        self.coming = None;
         Ok(())
     }
 
@@ -421,19 +501,5 @@ impl Session<'_> {
             stats.delay_ms = second.delay_ms;
         }
         stats.light = self.renderer.light;
-    }
-}
-
-fn refresh_ms(display: &str) -> f32 {
-    let mut mode = DEVMODEW {
-        dmSize: size_of::<DEVMODEW>() as u16,
-        ..Default::default()
-    };
-    let known =
-        unsafe { EnumDisplaySettingsW(&HSTRING::from(display), ENUM_CURRENT_SETTINGS, &mut mode) };
-    if known.as_bool() && mode.dmDisplayFrequency > 1 {
-        1000.0 / mode.dmDisplayFrequency as f32
-    } else {
-        1000.0 / 60.0
     }
 }

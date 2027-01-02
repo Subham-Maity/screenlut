@@ -17,7 +17,7 @@ pub struct Output {
 }
 
 /// What a display looks like right now. It can change while the filter runs.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shape {
     pub area: RECT,
     pub monitor: HMONITOR,
@@ -51,6 +51,16 @@ impl Output {
 pub fn text(wide: &[u16]) -> String {
     let end = wide.iter().position(|c| *c == 0).unwrap_or(wide.len());
     String::from_utf16_lossy(&wide[..end])
+}
+
+/// Windows marks a factory as old as soon as a display changes, also for HDR. Asking costs nothing.
+pub fn factory() -> Result<IDXGIFactory1> {
+    unsafe { CreateDXGIFactory1() }
+}
+
+/// The newest description of one display. An old one doesn't follow changes.
+pub fn output(name: &str) -> Result<Option<Output>> {
+    Ok(outputs()?.into_iter().find(|o| o.name == name))
 }
 
 /// Every display that shows the desktop, with the card that owns it. The factory has to be a new

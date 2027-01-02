@@ -2,7 +2,7 @@
 
 use super::keep::Keeper;
 use super::{Capture, Next};
-use crate::filter::gpu::{Gpu, Output};
+use crate::filter::gpu::{is_reset, Gpu, Output};
 use crate::ipc::Method;
 use windows::core::{Interface, Result, HRESULT};
 use windows::Win32::Foundation::{E_ACCESSDENIED, RECT};
@@ -40,7 +40,8 @@ impl Duplication {
             match output.output.cast::<IDXGIOutput5>() {
                 Ok(new) => match new.DuplicateOutput1(&gpu.device, 0, formats) {
                     Ok(source) => source,
-                    Err(e) if is_temporary(e.code()) => return Err(e),
+                    // After a reset the older way would open and give only black pictures
+                    Err(e) if is_temporary(e.code()) || is_reset(e.code()) => return Err(e),
                     Err(_) => output
                         .output
                         .cast::<IDXGIOutput1>()?
@@ -60,9 +61,10 @@ impl Duplication {
         })
     }
 
-    /// Did anything besides the mouse pointer change?
-    fn changed(&self, info: &DXGI_OUTDUPL_FRAME_INFO) -> bool {
-        info.LastPresentTime != 0 || self.keeper.texture().is_none()
+    /// Did anything besides the mouse pointer change? The very first answer has no time either, and
+    /// its picture is still empty. Showing it would be a black flash.
+    fn changed(info: &DXGI_OUTDUPL_FRAME_INFO) -> bool {
+        info.LastPresentTime != 0
     }
 
     /// Our overlay always changes as a whole. Smaller areas must come from another window.
@@ -107,7 +109,7 @@ impl Capture for Duplication {
         }
         let protected = info.ProtectedContentMaskedOut.as_bool();
         let result = match &resource {
-            Some(resource) if self.changed(&info) => {
+            Some(resource) if Self::changed(&info) => {
                 let compare = ours && self.whole_screen(&info);
                 resource
                     .cast()

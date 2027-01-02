@@ -225,6 +225,12 @@ Many monitors lock settings in HDR or in some picture modes. Switch to the **Use
 </details>
 
 <details>
+<summary><strong>How should I switch HDR while the filter is on?</strong></summary>
+
+With the switch in ScreenLUT: **3. Screen**, **HDR**. It takes the filter away first and brings it back after about 6 seconds. If you switch HDR in the Windows settings or with `Win+Alt+B`, turn the filter off before. On the test PC the graphics driver restarted when HDR went off while the filter was running.
+</details>
+
+<details>
 <summary><strong>How do I get my old monitor settings back?</strong></summary>
 
 Press `Ctrl+Alt+Shift+Backspace`, or click **Reset everything** at the top of the window. Give the monitor a few seconds.

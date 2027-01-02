@@ -2,7 +2,7 @@
 
 use super::app::{teller, App};
 use super::{foreground, hotkeys, startup, LEAVE};
-use crate::display::Monitor;
+use crate::display::{Feature, Monitor};
 use crate::ipc::Quality;
 use crate::presets::Look;
 use crate::profile::{Profile, MONITOR_DEFAULT};
@@ -10,6 +10,22 @@ use crate::state::Settings;
 use std::collections::BTreeMap;
 
 impl App {
+    pub(super) fn set(&mut self, key: &str, feature: Feature, value: i32) {
+        let is_on = |m: &&Monitor| m.key == key && m.hdr;
+        let hdr = self.manager.monitors().iter().find(is_on).is_some();
+        if feature == Feature::Hdr && hdr != (value != 0) {
+            self.before_hdr();
+        }
+        self.manager.set(key, feature, value);
+    }
+
+    pub(super) fn restore(&mut self, key: Option<&str>) {
+        if self.manager.restores_hdr(key) {
+            self.before_hdr();
+        }
+        self.manager.restore(key);
+    }
+
     pub(super) fn turn(&mut self, on: bool) {
         if on && self.watchdog.is_running() {
             // Starting it again would show the normal colours for a moment
@@ -187,7 +203,7 @@ impl App {
         }
         self.settings.make_plain();
         self.pending = None;
-        self.manager.restore(None);
+        self.restore(None);
         self.say("Everything is back to normal: no filter, and your own monitor settings.".into());
         self.save_soon();
     }
@@ -203,7 +219,7 @@ impl App {
         if !settings.skip.iter().any(|k| k == key) {
             settings.skip.push(key.into());
         }
-        self.manager.restore(Some(key));
+        self.restore(Some(key));
         self.update_filter();
         let name = self.name_of(key);
         self.say(format!(

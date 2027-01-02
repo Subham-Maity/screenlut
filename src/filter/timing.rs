@@ -5,9 +5,10 @@ use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
-use windows::core::Result;
+use windows::core::{Result, HSTRING};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::{IDXGISwapChain1, DXGI_FRAME_STATISTICS};
+use windows::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
 pub fn frequency() -> i64 {
@@ -247,6 +248,21 @@ impl Patience {
 
     pub fn start_again(&mut self) {
         self.bad = 0;
+    }
+}
+
+/// How long the display shows one picture.
+pub fn refresh_ms(display: &str) -> f32 {
+    let mut mode = DEVMODEW {
+        dmSize: size_of::<DEVMODEW>() as u16,
+        ..Default::default()
+    };
+    let known =
+        unsafe { EnumDisplaySettingsW(&HSTRING::from(display), ENUM_CURRENT_SETTINGS, &mut mode) };
+    if known.as_bool() && mode.dmDisplayFrequency > 1 {
+        1000.0 / mode.dmDisplayFrequency as f32
+    } else {
+        1000.0 / 60.0
     }
 }
 
