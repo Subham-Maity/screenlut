@@ -88,6 +88,8 @@ impl Child {
     /// Ends it at once. Windows removes its windows with it.
     pub fn kill(&mut self) {
         let _ = self.process.kill();
+        // So that it has really let go of the screen
+        self.exit_code();
     }
 
     /// After its connection has closed, so this doesn't take long.

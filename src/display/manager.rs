@@ -163,6 +163,16 @@ impl Manager {
         }
     }
 
+    /// Would `restore` switch HDR?
+    pub fn restores_hdr(&self, key: Option<&str>) -> bool {
+        let store = self.store.lock().unwrap();
+        let here = self.monitors.iter();
+        here.filter(|m| key.is_none_or(|k| k == m.key)).any(|m| {
+            let values = store.to_restore(&m.key, m.hdr);
+            values.contains(&(Feature::Hdr, !m.hdr as i32))
+        })
+    }
+
     /// A connected monitor still has values of ours.
     pub fn is_changed(&self) -> bool {
         let store = self.store.lock().unwrap();

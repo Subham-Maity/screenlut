@@ -176,7 +176,7 @@ impl App {
                         .monitors()
                         .iter()
                         .any(|m| m.key == key && m.hdr);
-                    self.manager.set(&key, Feature::Hdr, !on as i32);
+                    self.set(&key, Feature::Hdr, !on as i32);
                 }
                 Pick::Reset => self.reset_everything(),
                 Pick::Exit => self.leave(),
@@ -293,18 +293,23 @@ impl App {
                 if self.settings.profile.as_deref() == Some(MONITOR_DEFAULT) {
                     self.settings.profile = None;
                 }
-                self.manager.set(&monitor, feature, value);
+                self.set(&monitor, feature, value);
             }
             FromUi::Profile { id, on: None } => self.use_profile(&id),
             FromUi::Profile { id, on: Some(key) } => self.use_profile_on(&id, &key),
-            FromUi::OldValues(monitor) => self.manager.restore(Some(&monitor)),
+            FromUi::OldValues(monitor) => self.restore(Some(&monitor)),
             FromUi::BringBack => self.bring_back(),
             FromUi::Restore(Some(monitor)) => self.reset_one(&monitor),
             FromUi::Restore(None) => self.reset_everything(),
             FromUi::Accept(monitor) => self.manager.accept(&monitor),
             FromUi::TryAgain(monitor) => self.manager.try_again(&monitor),
             FromUi::ReadControls { again } => self.manager.read_controls(again),
-            FromUi::LeftOver { restore } => self.manager.answer_left_over(restore),
+            FromUi::LeftOver { restore } => {
+                if restore && self.manager.restores_hdr(None) {
+                    self.before_hdr();
+                }
+                self.manager.answer_left_over(restore);
+            }
             FromUi::PauseHotkeys(true) => hotkeys::unregister(self.window),
             FromUi::PauseHotkeys(false) => {
                 self.taken = hotkeys::register(self.window, &self.settings.hotkeys);

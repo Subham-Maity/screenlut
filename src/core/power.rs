@@ -2,7 +2,8 @@
 //!
 //! A monitor that wakes up is busy finding its picture again. Everything that talks to it in that
 //! moment, or draws on it, can get in the way. So the filter and all questions to the monitors
-//! stop when the screens go off, and only start some seconds after they are back.
+//! stop when the screens go off, and only start some seconds after they are back. Switching HDR is
+//! the same for a monitor, so it is treated in the same way.
 
 use super::app::App;
 use super::{AWAKE, CALM, SETTLE};
@@ -104,6 +105,16 @@ impl Rest {
         Step::Nothing
     }
 
+    /// HDR is about to be switched. True when everything has to stop for it.
+    fn hear_hdr(&mut self, now: Instant) -> bool {
+        if !self.asleep {
+            (self.asleep, self.waking) = (true, Some(now));
+            return true;
+        }
+        // The screens are off, or something else has just stopped everything
+        false
+    }
+
     /// The displays are still moving, so a little more time is good.
     fn may_wait_longer(&self, now: Instant) -> bool {
         self.waking.is_some_and(|since| now - since < MOST)
@@ -130,10 +141,34 @@ impl App {
 
     pub fn displays_moved(&mut self, really: bool) {
         if !self.rest.asleep {
+            if really {
+                // HDR may have been switched in Windows. The monitor needs a moment without questions.
+                self.manager.hold(true);
+                self.timer_in(CALM, MONITORS_AFTER);
+            }
             self.timer_in(SETTLE, 1000);
         } else if really && self.rest.may_wait_longer(Instant::now()) {
             self.timer_in(AWAKE, FILTER_AFTER);
         }
+    }
+
+    /// Comes before every switch of HDR. With the filter on, the switch gave a black screen that
+    /// stayed, and it could crash the graphics driver.
+    pub(super) fn before_hdr(&mut self) {
+        if !self.rest.hear_hdr(Instant::now()) {
+            if self.rest.waking.is_some() {
+                self.timer_in(AWAKE, FILTER_AFTER);
+            }
+            return;
+        }
+        for timer in [SETTLE, CALM] {
+            self.stop_timer(timer);
+        }
+        self.manager.hold(true);
+        if self.watchdog.is_running() {
+            self.watchdog.sleep();
+        }
+        self.timer_in(AWAKE, FILTER_AFTER);
     }
 
     /// The screens have been back for a while: first the filter, then the monitors.
@@ -168,6 +203,19 @@ mod tests {
         assert!(!rest.may_wait_longer(now + MOST));
         assert_eq!(rest.hear(News::Screens(true), now), Step::Nothing);
         // Off again before everything has started
+        assert_eq!(rest.hear(News::Screens(false), now), Step::Nothing);
+        assert_eq!(rest.hear(News::Screens(true), now), Step::Wake);
+    }
+
+    #[test]
+    fn a_switch_of_hdr_is_a_short_rest() {
+        let mut rest = Rest::default();
+        let now = Instant::now();
+        assert!(rest.hear_hdr(now));
+        assert!(rest.asleep && rest.may_wait_longer(now));
+        // A second click doesn't make it longer
+        assert!(!rest.hear_hdr(now));
+        // The monitor goes dark for a moment, and Windows may say so
         assert_eq!(rest.hear(News::Screens(false), now), Step::Nothing);
         assert_eq!(rest.hear(News::Screens(true), now), Step::Wake);
     }
