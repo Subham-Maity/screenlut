@@ -87,6 +87,16 @@ impl Profile {
         }
     }
 
+    pub fn looks_mut(&mut self) -> impl Iterator<Item = &mut Look> {
+        [
+            &mut self.look,
+            &mut self.auto.sdr.look,
+            &mut self.auto.hdr.look,
+        ]
+        .into_iter()
+        .chain(self.own.values_mut())
+    }
+
     /// The look most people will see: auto mode has its own ones.
     pub fn main_look(&self) -> &Look {
         if self.auto.on {
@@ -145,11 +155,26 @@ impl Profile {
 
     /// Is something different now? The filter being on or off doesn't count: that is no edit.
     pub fn is_changed(&self, settings: &Settings, monitors: &[Monitor]) -> bool {
-        self.look != settings.look
-            || self.own != settings.own
+        !self.what_changed(settings, monitors).is_empty()
+    }
+
+    /// The same question, answered in words.
+    pub fn what_changed(&self, settings: &Settings, monitors: &[Monitor]) -> Vec<&'static str> {
+        let filter = !self.look.is_same_choice(&settings.look)
+            || !self.has_same_own(settings)
             || self.skip != settings.skip
-            || self.auto != settings.auto
-            || monitors.iter().any(|m| self.differs_on(settings, m))
+            || !self.auto.is_same_choice(&settings.auto);
+        let inside = monitors.iter().any(|m| self.differs_on(settings, m));
+        [(filter, "the filter"), (inside, "the monitor settings")]
+            .into_iter()
+            .filter_map(|(yes, what)| yes.then_some(what))
+            .collect()
+    }
+
+    fn has_same_own(&self, settings: &Settings) -> bool {
+        let same =
+            |(a, b): ((&String, &Look), (&String, &Look))| a.0 == b.0 && a.1.is_same_choice(b.1);
+        self.own.len() == settings.own.len() && self.own.iter().zip(&settings.own).all(same)
     }
 
     fn differs_on(&self, settings: &Settings, m: &Monitor) -> bool {
@@ -185,7 +210,7 @@ impl Settings {
         let id = self.profile_on.get(key)?;
         let profile = self.profiles.iter().find(|p| p.id == *id)?;
         let same = match self.own.get(key) {
-            Some(look) => look == profile.look_on(key),
+            Some(look) => look.is_same_choice(profile.look_on(key)),
             None => self.skip.iter().any(|k| k == key),
         };
         same.then_some(profile)

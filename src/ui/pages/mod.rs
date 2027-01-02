@@ -11,7 +11,7 @@ use setup::Tab;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    /// Filter, screens and HDR
+    /// Filters and monitors
     Setup,
     Hotkeys,
     Check,
@@ -24,11 +24,9 @@ impl Page {
         let setup = |tab| (Page::Setup, tab);
         let plain = |page| (page, Tab::default());
         Some(match name.to_lowercase().as_str() {
-            "setup" | "filters" => setup(Tab::Filter),
-            "tune" => setup(Tab::Tune),
-            "monitors" => setup(Tab::Screen),
-            "auto" => setup(Tab::Hdr),
-            "all" => setup(Tab::All),
+            "setup" | "filters" => setup(Tab::Filters),
+            "tune" => setup(Tab::Edit),
+            "monitors" => setup(Tab::Monitor),
             "hotkeys" => plain(Page::Hotkeys),
             "check" => plain(Page::Check),
             "app" => plain(Page::App),
@@ -48,12 +46,16 @@ pub fn show(ui: &mut Ui, v: &mut View) {
 
 pub const GUIDE: &[(&str, &str)] = &[
     (
-        "From top to bottom",
-        "Choose a screen at the top, or all of them. Pick a filter. Fine-tune it if you like. Change the settings inside the screen. Then save everything as a profile. Every step works alone, so you can stop after the filter.",
+        "Filter or monitor?",
+        "There are two ways to change the picture, and they have a column each. A filter changes the colours of everything on the screen, and ScreenLUT does the work. Monitor settings are inside the screen itself, the same as with its own buttons. That is why both have a brightness and a contrast. They work at the same time.",
+    ),
+    (
+        "Your own filters",
+        "Click a filter, and its settings open next to it. The filters of the app can't be changed: click Make my own version, or New filter to begin with the normal picture. Your own filters keep their settings. Save filter stores them, and every profile with that filter gets them too.",
     ),
     (
         "Profiles",
-        "A profile is everything together: the filter on each screen, the settings inside the screens, and another look for HDR. Make one per film, one for the evening, and one for work. A click on the left, the tray menu or the hotkey changes to it. Monitor default is always there: no filter, and every screen as you set it yourself. Whether HDR is on and the volume are never part of a profile.",
+        "A profile remembers which filter is used on each screen and the settings inside the screens. Make one per film, one for the evening, and one for work. A click on the left, the tray menu or the hotkey changes to it. Monitor default is always there: no filter, and every screen as you set it yourself. Whether HDR is on and the volume are never part of a profile.",
     ),
     (
         "One screen or all of them",
@@ -69,7 +71,7 @@ pub const GUIDE: &[(&str, &str)] = &[
     ),
     (
         "HDR",
-        "The same filter works in SDR and HDR. Bright highlights keep their brightness. Step 4 can use a different filter for each.",
+        "The same filter works in SDR and HDR. Bright highlights keep their brightness. Under Settings you can choose another filter for HDR.",
     ),
     (
         "Your monitor settings",
@@ -77,7 +79,7 @@ pub const GUIDE: &[(&str, &str)] = &[
     ),
     (
         "Games",
-        "Turn the filter off in online games with anti-cheat. It can also switch off G-SYNC while it is on. Add a game under App settings and the filter pauses by itself.",
+        "Turn the filter off in online games with anti-cheat. It can also switch off G-SYNC while it is on. Add a game under Settings and the filter pauses by itself.",
     ),
     (
         "Quality",

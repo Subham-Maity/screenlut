@@ -43,6 +43,17 @@ impl Preset {
         })
     }
 
+    /// The same filter with other settings.
+    pub fn with(mut self, look: &Look) -> Self {
+        (self.strength, self.tweaks) = (look.strength, look.tweaks);
+        self
+    }
+
+    pub fn named(mut self, name: &str) -> Result<Self, String> {
+        self.name = clean_name(name)?;
+        Ok(self)
+    }
+
     pub fn from_table(name: &str, lut: &Lut3d) -> Result<Self, String> {
         Ok(Self {
             format: FORMAT.into(),
@@ -138,9 +149,13 @@ pub fn replace(id: &str, preset: &Preset) -> Result<(), String> {
 }
 
 pub fn rename(id: &str, name: &str) -> Result<(), String> {
-    let mut preset = load(id).ok_or("The preset is gone.")?;
-    preset.name = clean_name(name)?;
-    replace(id, &preset)
+    replace(id, &load(id).ok_or("The filter is gone.")?.named(name)?)
+}
+
+/// Keeps the settings of a look in the filter it belongs to.
+pub fn store(look: &Look) -> Result<(), String> {
+    let preset = load(&look.filter).ok_or("The filter is gone.")?;
+    replace(&look.filter, &preset.with(look))
 }
 
 pub fn delete(id: &str) -> Result<(), String> {

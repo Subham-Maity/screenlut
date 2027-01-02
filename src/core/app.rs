@@ -13,7 +13,7 @@ use crate::ipc::{FromFilter, Quality};
 use crate::presets::Library;
 use crate::profile::MONITOR_DEFAULT;
 use crate::state::*;
-use crate::update;
+use crate::{update, upgrade};
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::core::w;
@@ -72,11 +72,13 @@ impl App {
     pub fn new(window: HWND) -> windows::core::Result<Self> {
         let (send, events) = channel();
         let shared = std::sync::Mutex::new(teller(window, &send));
+        let (mut settings, mut library) = (Settings::load(), Library::load());
+        upgrade::run(&mut settings, &mut library);
         let manager = Manager::new(move |report| (shared.lock().unwrap())(Event::Display(report)));
         Ok(Self {
             window,
-            settings: Settings::load(),
-            library: Library::load(),
+            settings,
+            library,
             watchdog: Watchdog::default(),
             manager,
             tray: Tray::new(),

@@ -109,7 +109,8 @@ impl Tray {
             .entries()
             .iter()
             .filter(|e| {
-                e.usable && (settings.favourites.is_empty() || settings.favourites.contains(&e.id))
+                let all = settings.favourites.is_empty();
+                e.usable && !e.is_hidden() && (all || settings.favourites.contains(&e.id))
             })
             .take(10)
             .map(|e| (e.id.clone(), e.name.clone()))

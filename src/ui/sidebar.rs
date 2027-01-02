@@ -26,7 +26,7 @@ pub fn show(ui: &mut Ui, v: &mut View) {
     ui.spacing_mut().item_spacing.y = 3.0;
     if entry(
         ui,
-        "Filters and screens",
+        "Filters and monitors",
         "",
         UiIcon::Film,
         v.page == Page::Setup,
@@ -36,8 +36,13 @@ pub fn show(ui: &mut Ui, v: &mut View) {
         v.open(Page::Setup);
     }
     group(ui, "Profiles");
+    ui.label(
+        RichText::new("Filter and monitor settings in one click")
+            .size(11.5)
+            .color(t.mute),
+    );
     profiles(ui, v);
-    group(ui, "More");
+    group(ui, "App");
     for (page, name, icon) in MORE {
         if entry(ui, name, "", icon, v.page == page).clicked() {
             v.open(page);
@@ -77,8 +82,8 @@ fn profiles(ui: &mut Ui, v: &mut View) {
                     UiIcon::Film
                 };
                 let about = format!("{}\n{}", p.name, summary(p, &v.settings, v));
-                let line = v.library.name(&p.main_look().filter);
-                if entry(ui, &p.name, line, icon, current)
+                let line = format!("Filter: {}", v.library.name(&p.main_look().filter));
+                if entry(ui, &p.name, &line, icon, current)
                     .on_hover_text(about)
                     .clicked()
                 {
@@ -91,15 +96,15 @@ fn profiles(ui: &mut Ui, v: &mut View) {
         if id == MONITOR_DEFAULT {
             v.reset();
         } else {
-            v.use_profile(&id, None);
+            v.choose_profile(&id);
         }
     }
-    if entry(ui, "Save as a new profile", "", UiIcon::Plus, false)
-        .on_hover_text("Keeps the filter, the screen settings and HDR as they are now")
+    if entry(ui, "New profile", "", UiIcon::Plus, false)
+        .on_hover_text("Keeps the filter and the monitor settings as they are now")
         .clicked()
     {
         v.open(Page::Setup);
-        v.naming_profile = Some((None, String::new()));
+        v.name_new_profile();
     }
 }
 
@@ -117,7 +122,7 @@ fn summary(p: &Profile, settings: &Settings, v: &View) -> String {
         false => format!("Screens: {}", screens.join(", ")),
     });
     lines.push(format!(
-        "Another look for HDR: {}",
+        "Another filter for HDR: {}",
         if p.auto.on { "on" } else { "off" }
     ));
     if settings.start_profile.as_ref() == Some(&p.id) {

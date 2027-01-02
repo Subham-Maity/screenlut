@@ -14,7 +14,11 @@ const STARTERS: &[&str] = &[
     include_str!("../../filters/starter/fresh-day.json"),
     include_str!("../../filters/starter/pale-steel.json"),
     include_str!("../../filters/starter/black-and-white.json"),
+    include_str!("../../filters/starter/neutral.json"),
 ];
+
+/// The filter that changes nothing
+pub const NEUTRAL: &str = "neutral";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -47,6 +51,22 @@ pub struct Entry {
     effects: Effects,
     tweaks: Tweaks,
     source: Source,
+}
+
+impl Entry {
+    /// The filter with its own settings.
+    pub fn look(&self) -> Look {
+        Look {
+            filter: self.id.clone(),
+            strength: self.strength,
+            tweaks: self.tweaks,
+        }
+    }
+
+    /// Only a beginning for own filters, and nothing to pick.
+    pub fn is_hidden(&self) -> bool {
+        self.id == NEUTRAL
+    }
 }
 
 /// Everything the filter needs to draw.
@@ -101,10 +121,11 @@ impl Library {
         library
     }
 
-    fn add_own(&mut self, presets: Vec<(String, user::Preset)>) {
+    pub(crate) fn add_own(&mut self, presets: Vec<(String, user::Preset)>) {
         for (id, preset) in presets {
             let base = preset.base.as_ref().and_then(|b| self.find(b));
             let about = match (&preset.base, base) {
+                (Some(id), _) if id == NEUTRAL => "Made from scratch".to_string(),
                 (Some(_), Some(b)) => format!("Based on {}", b.name),
                 (Some(_), None) => "Its filter isn't in this copy of the app".to_string(),
                 (None, _) => "Imported table".to_string(),
@@ -141,27 +162,78 @@ impl Library {
         let list: Vec<&Entry> = self
             .entries
             .iter()
-            .filter(|e| e.usable && (favourites.is_empty() || favourites.contains(&e.id)))
+            .filter(|e| e.usable && !e.is_hidden())
+            .filter(|e| favourites.is_empty() || favourites.contains(&e.id))
             .collect();
         let now = list.iter().position(|e| e.id == id);
         list.get(now.map_or(0, |i| (i + 1) % list.len().max(1)))
             .copied()
     }
 
-    /// What a look would be saved as: never a preset on top of a preset.
-    pub fn flattened(&self, look: &Look) -> Look {
+    /// Are these the saved settings of its filter?
+    pub fn is_saved(&self, look: &Look) -> bool {
         match self.find(&look.filter) {
-            Some(Entry {
-                source: Source::Based(base),
-                tweaks,
-                ..
-            }) => Look {
-                filter: base.clone(),
-                strength: look.strength,
-                tweaks: tweaks.plus(look.tweaks),
-            },
-            _ => look.clone(),
+            Some(entry) if entry.kind == Kind::Mine => entry.look() == *look,
+            _ => look.tweaks == Tweaks::default(),
         }
+    }
+
+    /// The filter an own one was made from.
+    pub fn base(&self, id: &str) -> Option<&str> {
+        match &self.find(id)?.source {
+            Source::Based(base) => Some(base),
+            _ => None,
+        }
+    }
+
+    /// An own filter that looks the same.
+    pub fn same_as(&self, look: &Look) -> Option<String> {
+        let base = |e: &Entry| match &e.source {
+            Source::Based(base) => base.clone(),
+            _ => e.id.clone(),
+        };
+        let wanted = base(self.find(&look.filter)?);
+        let same = |e: &&Entry| {
+            let own = e.look();
+            e.kind == Kind::Mine
+                && base(e) == wanted
+                && (own.strength, own.tweaks) == (look.strength, look.tweaks)
+        };
+        self.entries.iter().find(same).map(|e| e.id.clone())
+    }
+
+    /// The look as a new filter of the user, never one on top of another one.
+    pub fn copy(&self, look: &Look, name: &str) -> Result<user::Preset, String> {
+        let entry = self.find(&look.filter).ok_or("The filter is gone.")?;
+        match &entry.source {
+            Source::Table => user::load(&entry.id)
+                .ok_or("The filter is gone.")?
+                .with(look)
+                .named(name),
+            Source::Based(base) => {
+                let filter = base.clone();
+                user::Preset::new(
+                    name,
+                    &Look {
+                        filter,
+                        ..look.clone()
+                    },
+                )
+            }
+            _ => user::Preset::new(name, look),
+        }
+    }
+
+    /// Two filters with one name can't be told apart.
+    pub fn free_name(&self, name: &str) -> String {
+        let taken = |n: &str| {
+            let mut own = self.entries.iter().filter(|e| e.kind == Kind::Mine);
+            own.any(|e| e.name.eq_ignore_ascii_case(n))
+        };
+        std::iter::once(name.to_string())
+            .chain((2..).map(|i| format!("{name} {i}")))
+            .find(|n| !taken(n))
+            .unwrap_or_default()
     }
 
     fn table(&self, entry: &Entry) -> Option<Lut3d> {
@@ -178,7 +250,7 @@ impl Library {
 
     pub fn prepare(&self, look: &Look) -> Option<Ready> {
         let entry = self.find(&look.filter)?;
-        let tweaks = entry.tweaks.plus(look.tweaks);
+        let tweaks = look.tweaks.limited();
         Some(Ready {
             lut: tweaks.on(&self.table(entry)?),
             effects: entry.effects.with(&tweaks),
@@ -253,8 +325,12 @@ mod tests {
             filter: "mine-1".into(),
             ..look
         };
-        assert_eq!(library.flattened(&again).filter, "soft-fade");
-        assert_eq!(library.flattened(&again).tweaks.warmth, 20);
+        assert!(library.is_saved(&again));
+        let copy = library.copy(&again, "Copy").unwrap();
+        assert_eq!(copy.base.as_deref(), Some("soft-fade"));
+        assert_eq!(copy.tweaks.warmth, 10);
+        assert_eq!(library.same_as(&again).as_deref(), Some("mine-1"));
+        assert_eq!(library.free_name("mine"), "mine 2");
         assert!(library.prepare(&again).is_some());
         assert_eq!(
             library.next("gone", &["mine-1".into()]).unwrap().id,

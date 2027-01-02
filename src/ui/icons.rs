@@ -9,10 +9,8 @@ pub enum UiIcon {
     Back,
     /// Two screens, one behind the other
     Screens,
-    Columns,
     Film,
     Monitor,
-    Wand,
     Keyboard,
     Star,
     StarFull,
@@ -60,16 +58,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
             painter.line_segment([p(0.94, 0.16), p(0.94, 0.58)], st);
             painter.line_segment([p(0.24, 0.90), p(0.52, 0.90)], st);
         }
-        UiIcon::Columns => {
-            painter.rect_stroke(
-                egui::Rect::from_min_max(p(0.08, 0.16), p(0.92, 0.84)),
-                2.0,
-                st,
-                egui::StrokeKind::Inside,
-            );
-            painter.line_segment([p(0.36, 0.16), p(0.36, 0.84)], st);
-            painter.line_segment([p(0.64, 0.16), p(0.64, 0.84)], st);
-        }
         UiIcon::Film => {
             painter.rect_stroke(
                 egui::Rect::from_min_max(p(0.10, 0.16), p(0.90, 0.84)),
@@ -93,19 +81,6 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
             );
             painter.line_segment([p(0.50, 0.70), p(0.50, 0.86)], st);
             painter.line_segment([p(0.32, 0.86), p(0.68, 0.86)], st);
-        }
-        UiIcon::Wand => {
-            painter.line_segment([p(0.14, 0.86), p(0.62, 0.38)], st);
-            for (a, b) in [
-                (p(0.74, 0.10), p(0.74, 0.34)),
-                (p(0.62, 0.22), p(0.86, 0.22)),
-                (p(0.34, 0.14), p(0.34, 0.28)),
-                (p(0.27, 0.21), p(0.41, 0.21)),
-                (p(0.80, 0.56), p(0.80, 0.70)),
-                (p(0.73, 0.63), p(0.87, 0.63)),
-            ] {
-                painter.line_segment([a, b], st);
-            }
         }
         UiIcon::Keyboard => {
             painter.rect_stroke(

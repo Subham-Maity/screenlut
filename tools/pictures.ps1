@@ -22,10 +22,11 @@ $env:SCREENLUT_HOME = $temp
 
 $shots = @(
     @("filters", "filters", ""), @("one-screen", "filters", "SCREENLUT_DEMO_ONE=1"),
-    @("fine-tune", "tune", ""), @("wheels", "tune", "SCREENLUT_DEMO_PART=wheels"),
-    @("single-colours", "tune", "SCREENLUT_DEMO_PART=single"),
-    @("screens", "monitors", "SCREENLUT_DEMO_ONE=1"), @("hdr", "auto", "SCREENLUT_DEMO_AUTO=1"),
-    @("all", "all", ""), @("monitor-default", "filters", "SCREENLUT_DEMO_PLAIN=1"),
+    @("built-in", "filters", "SCREENLUT_DEMO_LOCKED=1"), @("changed", "filters", "SCREENLUT_DEMO_CHANGED=1"),
+    @("question", "filters", "SCREENLUT_DEMO_QUESTION=1"),
+    @("wheels", "filters", "SCREENLUT_DEMO_PART=wheels"),
+    @("single-colours", "filters", "SCREENLUT_DEMO_PART=single"),
+    @("monitor-default", "filters", "SCREENLUT_DEMO_PLAIN=1"), @("narrow", "tune", "SCREENLUT_DEMO_NARROW=1"),
     @("settings", "app", ""), @("check", "check", ""),
     @("light", "filters", "SCREENLUT_DEMO_LIGHT=1"), @("welcome", "filters", "SCREENLUT_DEMO_WELCOME=1")
 )

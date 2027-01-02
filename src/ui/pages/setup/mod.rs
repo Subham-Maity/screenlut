@@ -1,134 +1,150 @@
-//! The main page, in the order people work: which screen, then the filter, the fine-tuning, the
-//! settings inside the screen, and HDR. At the top is the profile that holds all of it.
+//! The main page. Everything is next to each other, as in photo editors: the filters to pick from,
+//! the settings of the picked filter, and the settings inside the monitor. Only a narrow window
+//! shows one of them at a time.
 
-mod auto;
+pub mod auto;
 mod bar;
-mod gallery;
+mod edit;
+mod filters;
 mod monitors;
-mod overview;
 mod preview;
 mod screens;
 mod tune;
 
 use super::Page;
 use crate::ui::parts::*;
+use crate::ui::theme::pal;
 use crate::ui::view::View;
-use eframe::egui::{RichText, Ui};
+use eframe::egui::{pos2, CornerRadius, Margin, Rect, RichText, ScrollArea, Ui, UiBuilder};
 
-pub use gallery::Show;
-pub use preview::panel as preview_panel;
 pub use tune::Part;
 
+/// The three columns. A narrow window has them as tabs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
-    Filter,
-    Tune,
-    Screen,
-    Hdr,
-    All,
+    Filters,
+    Edit,
+    Monitor,
 }
 
-impl Tab {
-    /// Both change the colours, so the preview is next to them.
-    pub fn has_preview(self) -> bool {
-        matches!(self, Tab::Filter | Tab::Tune)
-    }
-}
-
-const TABS: [(Tab, UiIcon, &str, &str); 5] = [
+const COLUMNS: [(Tab, UiIcon, &str, &str); 3] = [
     (
-        Tab::Filter,
+        Tab::Filters,
         UiIcon::Film,
-        "1. Filter",
-        "Pick a look. It covers the whole screen, in every player and browser.",
+        "Filters",
+        "Click one to put it on the screen.",
     ),
     (
-        Tab::Tune,
+        Tab::Edit,
         UiIcon::Sliders,
-        "2. Fine-tune",
-        "Your own touch on top of the filter. You can leave this out.",
+        "Filter settings",
+        "The colours of the filter you clicked.",
     ),
     (
-        Tab::Screen,
+        Tab::Monitor,
         UiIcon::Monitor,
-        "3. Screen",
-        "Brightness, contrast and more inside the screen itself, as with its own buttons.",
-    ),
-    (
-        Tab::Hdr,
-        UiIcon::Wand,
-        "4. HDR",
-        "Only if you use HDR: another look while HDR is on.",
-    ),
-    (
-        Tab::All,
-        UiIcon::Columns,
-        "All in one",
-        "The most used settings of all four steps next to each other.",
+        "Monitor settings",
+        "Inside the screen itself, like its own buttons.",
     ),
 ];
 
-/// Stays at the top while the rest scrolls.
-pub fn header(ui: &mut Ui, v: &mut View) {
-    bar::show(ui, v);
-    screens::show(ui, v);
-    let now = v.tab;
-    let mut picked = None;
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.columns(TABS.len(), |cols| {
-            for (ui, (id, icon, title, about)) in cols.iter_mut().zip(TABS) {
-                if tab(ui, icon, title, about, id == now).clicked() {
-                    picked = Some(id);
-                }
-            }
-        });
-    });
-    if let Some(tab) = picked {
-        v.open_tab(tab);
-    }
-    ui.add_space(2.0);
-    if v.side_preview {
-        hint(ui, TABS[v.tab as usize].3);
-    }
-    ui.add_space(4.0);
-}
+const GAP: f32 = 10.0;
+/// Below this, three columns have no room next to each other
+const ALL_THREE: f32 = 800.0;
+const WIDEST: f32 = 470.0;
 
 pub fn page(ui: &mut Ui, v: &mut View) {
     if !v.settings.welcomed {
         welcome(ui, v);
     }
-    if v.tab.has_preview() && !v.side_preview {
-        card(ui, |ui| preview::short(ui, v));
+    bar::show(ui, v);
+    screens::show(ui, v);
+    let room = ui.available_rect_before_wrap();
+    if room.width() >= ALL_THREE {
+        // More room is best used for more pictures
+        let side = ((room.width() - 2.0 * GAP) * 0.335).min(WIDEST);
+        let first = room.width() - 2.0 * (side + GAP);
+        let mut left = room.left();
+        for (column, width) in COLUMNS.iter().zip([first, side, side]) {
+            let place =
+                Rect::from_min_max(pos2(left, room.top()), pos2(left + width, room.bottom()));
+            show(ui, v, column, place);
+            left += width + GAP;
+        }
+        return;
     }
-    match v.tab {
-        Tab::Filter => gallery::tab(ui, v),
-        Tab::Tune => tune::tab(ui, v),
-        Tab::Screen => monitors::tab(ui, v),
-        Tab::Hdr => auto::tab(ui, v),
-        Tab::All => overview::tab(ui, v),
-    }
+    ui.spacing_mut().item_spacing.x = 4.0;
+    ui.columns(COLUMNS.len(), |cols| {
+        for (ui, (id, icon, title, about)) in cols.iter_mut().zip(COLUMNS) {
+            if tab(ui, icon, title, about, id == v.tab).clicked() {
+                v.open_tab(id);
+            }
+        }
+    });
+    ui.add_space(6.0);
+    let place = ui.available_rect_before_wrap();
+    show(ui, v, &COLUMNS[v.tab as usize], place);
+}
+
+fn show(ui: &mut Ui, v: &mut View, column: &(Tab, UiIcon, &str, &str), place: Rect) {
+    let (id, icon, title, about) = *column;
+    let t = pal(ui);
+    ui.scope_builder(UiBuilder::new().max_rect(place).id_salt(title), |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let frame = app_card_frame(ui).inner_margin(Margin {
+            left: 14,
+            right: 6,
+            top: 12,
+            bottom: 1,
+        });
+        frame.corner_radius(CornerRadius::same(12)).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
+            ui.horizontal(|ui| {
+                draw_icon_inline(ui, 15.0, t.accent, icon);
+                card_title(ui, title);
+            });
+            hint(ui, about);
+            ui.add_space(4.0);
+            if id == Tab::Edit {
+                edit::head(ui, v);
+            }
+            // A newly picked filter starts at the top again
+            let salt = match id {
+                Tab::Edit => v.look().filter.clone(),
+                _ => String::new(),
+            };
+            ScrollArea::vertical()
+                .id_salt((title, salt))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    // Room for the scroll bar
+                    ui.set_width(ui.available_width() - 10.0);
+                    match id {
+                        Tab::Filters => filters::column(ui, v),
+                        Tab::Edit => edit::column(ui, v),
+                        Tab::Monitor => monitors::column(ui, v),
+                    }
+                    ui.add_space(16.0);
+                });
+        });
+    });
 }
 
 fn welcome(ui: &mut Ui, v: &mut View) {
     card(ui, |ui| {
         card_title(ui, "Welcome");
-        let t = crate::ui::theme::pal(ui);
+        let t = pal(ui);
         for text in [
-            "1. Choose a screen at the top, or all of them.",
-            "2. Click a filter below. It is on at once.",
-            "3. Save it all as a profile, for example for one film. One click brings it back.",
+            "Filters: click one, and it is on the screen at once.",
+            "Filter settings: change its colours. Save keeps them in that filter.",
+            "Monitor settings: what your screen can do by itself, such as its brightness.",
+            "New profile, on the left, keeps all of it together. One click brings it back.",
         ] {
             ui.label(RichText::new(text).color(t.text));
         }
-        ui.add_space(4.0);
-        hint(
-            ui,
-            "Protected video, such as Netflix, can't be filtered. Turn the filter off in online games with anti-cheat. Screenshots show the normal picture.",
-        );
         let panic = &v.settings.hotkeys.panic;
-        hint(ui, format!("{panic} puts everything back at any time."));
+        hint(ui, format!("{panic} puts everything back at any time. Turn the filter off in online games with anti-cheat."));
         ui.add_space(4.0);
         if button(ui, "Got it", Kind::Primary).clicked() {
             v.settings.welcomed = true;

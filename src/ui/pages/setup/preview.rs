@@ -1,44 +1,11 @@
 //! A small picture that follows every change at once, next to the settings.
 
-use crate::presets::{user, Kind as FilterKind, Look};
-use crate::state::FromUi;
 use crate::ui::dialogs;
 use crate::ui::parts::*;
 use crate::ui::previews::Source;
 use crate::ui::theme::pal;
 use crate::ui::view::View;
-use eframe::egui::{
-    self, pos2, vec2, Align2, Color32, ComboBox, FontId, Rect, ScrollArea, Sense, Stroke, TextEdit,
-    Ui,
-};
-
-pub fn panel(ui: &mut Ui, v: &mut View) {
-    ScrollArea::vertical()
-        .id_salt("preview")
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            card_title(ui, "Preview");
-            picture(ui, v, 300.0);
-            source(ui, v);
-            ui.add_space(6.0);
-            chosen(ui, v);
-            if !v.is_bare() {
-                line(ui);
-                own_filter(ui, v);
-            }
-        });
-}
-
-/// For a narrow window: a small picture with the most important things next to it.
-pub fn short(ui: &mut Ui, v: &mut View) {
-    ui.horizontal_top(|ui| {
-        ui.allocate_ui(vec2(196.0, 112.0), |ui| picture(ui, v, 112.0));
-        ui.vertical(|ui| chosen(ui, v));
-    });
-    if v.tab == super::Tab::Tune || v.naming.is_some() {
-        own_filter(ui, v);
-    }
-}
+use eframe::egui::{self, pos2, vec2, Align2, Color32, ComboBox, FontId, Rect, Sense, Stroke, Ui};
 
 /// Before on the left, after on the right.
 pub fn picture(ui: &mut Ui, v: &mut View, highest: f32) {
@@ -121,7 +88,7 @@ pub fn picture(ui: &mut Ui, v: &mut View, highest: f32) {
         .on_hover_text("Drag the white line");
 }
 
-fn source(ui: &mut Ui, v: &mut View) {
+pub fn source(ui: &mut Ui, v: &mut View) {
     let monitors = v.snap.monitors.clone();
     let text = match &v.previews.source {
         Source::Sample => "Sample picture".to_string(),
@@ -166,133 +133,4 @@ fn source(ui: &mut Ui, v: &mut View) {
                 }
             }
         });
-}
-
-/// The name of the filter and how strong it is.
-pub fn chosen(ui: &mut Ui, v: &mut View) {
-    let t = pal(ui);
-    if v.is_bare() {
-        ui.label(heavy("No filter", 16.0).color(t.text));
-        hint(ui, "The normal picture. Click a filter to turn it on.");
-        return;
-    }
-    let entry = v.library.find(&v.look().filter);
-    let (name, about) = entry.map_or(("No filter".into(), String::new()), |e| {
-        (e.name.clone(), e.about.clone())
-    });
-    ui.add(egui::Label::new(heavy(name, 16.0).color(t.accent)).truncate());
-    if !about.is_empty() {
-        hint(ui, about);
-    }
-    let mut strength = v.look().strength;
-    dial(
-        ui,
-        "Strength",
-        if v.side_preview {
-            "How much of the filter you see."
-        } else {
-            ""
-        },
-        &mut strength,
-        0,
-    );
-    if strength != v.look().strength {
-        v.look_mut().strength = strength;
-    }
-    let mut split = v.snap.split;
-    if toggle_setting(
-        ui,
-        "Compare on the screen",
-        if v.side_preview {
-            "Only the right half gets the filter."
-        } else {
-            ""
-        },
-        &mut split,
-    ) {
-        v.snap.split = split;
-        v.send(FromUi::Split(split));
-    }
-}
-
-/// Saving the colours alone, without the rest of a profile.
-pub fn own_filter(ui: &mut Ui, v: &mut View) {
-    if v.is_bare() {
-        return;
-    }
-    let look = v.look().clone();
-    let Some(entry) = v.library.find(&look.filter).cloned() else {
-        return;
-    };
-    if let Some((rename, mut text)) = v.naming.take() {
-        let field = ui.add(
-            TextEdit::singleline(&mut text)
-                .hint_text("Name of the filter")
-                .desired_width(f32::INFINITY),
-        );
-        if text.is_empty() {
-            field.request_focus();
-        }
-        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        ui.horizontal(|ui| {
-            if button(ui, "Save", Kind::Primary).clicked() || enter {
-                match save(v, &look, rename.as_deref(), &text) {
-                    Ok(()) => return,
-                    Err(problem) => v.say = Some(problem),
-                }
-            }
-            if !button(ui, "Cancel", Kind::Normal).clicked() {
-                v.naming = Some((rename, text));
-            }
-        });
-        return;
-    }
-    ui.horizontal_wrapped(|ui| {
-        if button(ui, "Save as my filter", Kind::Normal)
-            .on_hover_text("Keeps only these colours. A profile also keeps the screens and HDR.")
-            .clicked()
-        {
-            v.naming = Some((None, String::new()));
-        }
-        let changed = look.tweaks != Default::default();
-        if changed && button(ui, "Undo my changes", Kind::Normal).clicked() {
-            v.look_mut().tweaks = Default::default();
-        }
-        // Only the user's own filters can be changed or leave the app
-        if entry.kind != FilterKind::Mine {
-            return;
-        }
-        if button(ui, "Rename", Kind::Normal).clicked() {
-            v.naming = Some((Some(entry.id.clone()), entry.name.clone()));
-        }
-        if button(ui, "Export", Kind::Normal).clicked() {
-            if let Some(path) = dialogs::save(&entry.name) {
-                v.say = Some(match user::export(&entry.id, &path) {
-                    Ok(()) => "The filter is exported.".into(),
-                    Err(problem) => problem,
-                });
-            }
-        }
-        if v.confirmed(ui, "delete filter", "Delete", "Delete this filter") {
-            match user::delete(&entry.id) {
-                Ok(()) => {
-                    *v.look_mut() = Look::default();
-                    v.settings.favourites.retain(|f| *f != entry.id);
-                    v.presets_changed();
-                }
-                Err(problem) => v.say = Some(problem),
-            }
-        }
-    });
-}
-
-fn save(v: &mut View, look: &Look, rename: Option<&str>, name: &str) -> Result<(), String> {
-    let id = match rename {
-        Some(id) => user::rename(id, name).map(|()| id.to_string())?,
-        None => user::add(&user::Preset::new(name, &v.library.flattened(look))?)?,
-    };
-    v.presets_changed();
-    v.pick(&id);
-    v.say = Some("Saved. It is at the top of the filters.".into());
-    Ok(())
 }
