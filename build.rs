@@ -1,5 +1,10 @@
-//! Compiles the shaders and puts the icon and manifest into the exe.
+//! Compiles the shaders and puts the icon, the manifest and the locked filters into the exe.
 
+#[allow(dead_code)]
+#[path = "src/presets/seal.rs"]
+mod seal;
+
+use chacha20poly1305::aead::{rand_core::RngCore, OsRng};
 use std::ffi::{c_char, c_void, CString};
 use std::path::Path;
 
@@ -106,8 +111,42 @@ fn add_filters() {
         }
         _ => Vec::new(),
     };
+    let (key, code) = new_key();
+    let sealed = seal::seal(&key, &data).expect("SCREENLUT_PACK is damaged");
     let out = std::env::var("OUT_DIR").unwrap();
-    std::fs::write(Path::new(&out).join("filters.pack"), data).unwrap();
+    std::fs::write(Path::new(&out).join("filters.pack"), sealed).unwrap();
+    std::fs::write(Path::new(&out).join("key.rs"), code).unwrap();
+}
+
+/// A new key for this build, and the code that puts it together. The key itself is never written
+/// down: each of its bytes is worked out from random numbers, in its own way and in random order.
+fn new_key() -> ([u8; 32], String) {
+    const ROOM: usize = 1024;
+    let mut room = [0u8; ROOM];
+    OsRng.fill_bytes(&mut room);
+    let any = |below: usize| OsRng.next_u32() as usize % below;
+    let mut order: Vec<usize> = (0..32).collect();
+    for i in (1..32).rev() {
+        order.swap(i, any(i + 1));
+    }
+    let mut key = [0; 32];
+    let mut steps = String::new();
+    for at in order {
+        let (a, b, c) = (any(ROOM), any(ROOM), any(ROOM));
+        let (add, turn) = (any(256) as u8, 1 + any(7) as u32);
+        key[at] = (room[a] ^ room[b]).wrapping_add(add).rotate_left(turn) ^ room[c];
+        steps += &format!(
+            "    key[{at}] = (room[{a}] ^ room[{b}]).wrapping_add({add}).rotate_left({turn}) ^ room[{c}];\n"
+        );
+    }
+    let code = format!(
+        "static ROOM: [u8; {ROOM}] = {room:?};\n\n\
+         fn key() -> zeroize::Zeroizing<[u8; 32]> {{\n    \
+         // Without this the compiler would write the finished key into the program\n    \
+         let room = std::hint::black_box(&ROOM);\n    \
+         let mut key = zeroize::Zeroizing::new([0; 32]);\n{steps}    key\n}}\n"
+    );
+    (key, code)
 }
 
 fn main() {
@@ -132,5 +171,6 @@ fn main() {
 
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/shaders");
+    println!("cargo:rerun-if-changed=src/presets/seal.rs");
     println!("cargo:rerun-if-changed=assets/app.ico");
 }

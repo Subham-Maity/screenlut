@@ -1,8 +1,9 @@
-//! Work on the user's own filters: each keeps its settings in one place, and everything that uses
-//! it follows.
+//! Work on filters. An own filter keeps its settings in one place, and everything that uses it
+//! follows. Changes on top of a filter of the app are saved as an own filter, which only knows the
+//! name of that filter and the changes.
 
 use super::view::View;
-use crate::presets::library::NEUTRAL;
+use crate::presets::library::{Library, NEUTRAL};
 use crate::presets::{user, Look};
 use eframe::egui::{self, Modal};
 
@@ -16,7 +17,8 @@ pub enum Step {
 impl View {
     /// The filter on the screen has other settings than the saved ones.
     pub fn is_filter_changed(&self) -> bool {
-        !self.is_bare() && self.look().is_mine() && !self.library.is_saved(self.look())
+        let known = self.library.find(&self.look().filter).is_some();
+        !self.is_bare() && known && !self.library.is_saved(self.look())
     }
 
     /// Every filter in use whose changes would be lost.
@@ -27,8 +29,9 @@ impl View {
         let all = std::iter::once(self.look()).chain(shared.iter().copied());
         let mut out: Vec<Look> = Vec::new();
         for look in all.chain(s.own.values()) {
-            let known = out.iter().any(|o| o.filter == look.filter);
-            let here = look.is_mine() && self.library.find(&look.filter).is_some();
+            // Two screens can have different changes on top of one filter of the app
+            let known = (out.iter()).any(|o| o.filter == look.filter && (o.is_mine() || o == look));
+            let here = self.library.find(&look.filter).is_some();
             if here && !known && !self.library.is_saved(look) {
                 out.push(look.clone());
             }
@@ -58,16 +61,46 @@ impl View {
     pub fn save_filters(&mut self) -> bool {
         let all = self.unsaved();
         for look in &all {
-            if let Err(problem) = user::store(look) {
+            let done = match look.is_mine() {
+                true => user::store(look).map(|()| self.settings.sync(look)),
+                false => self.keep_as_own(look),
+            };
+            if let Err(problem) = done {
                 self.say = Some(problem);
                 return false;
             }
-            self.settings.sync(look);
         }
         if !all.is_empty() {
             self.presets_changed();
         }
         true
+    }
+
+    /// Turns changes on top of a filter of the app into an own filter, wherever they are used.
+    fn keep_as_own(&mut self, look: &Look) -> Result<(), String> {
+        let filter = match self.library.same_as(look) {
+            Some(id) => id,
+            None => {
+                let name = self.name_for_own(&look.filter);
+                let id = user::add(&self.library.copy(look, &name)?)?;
+                self.library = Library::load();
+                id
+            }
+        };
+        let own = Look {
+            filter,
+            ..look.clone()
+        };
+        for l in self.settings.looks_mut().filter(|l| *l == look) {
+            *l = own.clone();
+        }
+        Ok(())
+    }
+
+    /// A free name for an own filter on top of this one.
+    pub fn name_for_own(&self, id: &str) -> String {
+        let name = self.library.name(id);
+        self.library.free_name(&format!("My {name}"))
     }
 
     pub fn save_filter(&mut self) {
@@ -78,7 +111,10 @@ impl View {
     }
 
     pub fn undo_filter(&mut self) {
-        if let Some(entry) = self.library.find(&self.look().filter) {
+        if !self.look().is_mine() {
+            // The strength of a filter of the app is no change of it
+            self.look_mut().tweaks = Default::default();
+        } else if let Some(entry) = self.library.find(&self.look().filter) {
             *self.look_mut() = entry.look();
         }
     }
@@ -162,6 +198,17 @@ pub fn question(ctx: &egui::Context, v: &mut View) {
     let names: Vec<String> = (v.unsaved().iter())
         .map(|l| v.library.name(&l.filter).to_string())
         .collect();
+    let own = v.unsaved().iter().all(Look::is_mine);
+    let (about, save) = match own {
+        true => (
+            "You changed its settings and didn't save them.",
+            "Save filter",
+        ),
+        false => (
+            "They are saved as your own filter, under My filters.",
+            "Save as my filter",
+        ),
+    };
     let mut go = false;
     let t = super::theme::of(ctx);
     let frame = egui::Frame::popup(&ctx.global_style())
@@ -172,13 +219,17 @@ pub fn question(ctx: &egui::Context, v: &mut View) {
     let answer = modal.show(ctx, |ui| {
         ui.set_width(380.0);
         ui.label(heavy(
-            format!("Save the changes to {}?", names.join(" and ")),
+            format!(
+                "Save the changes {} {}?",
+                if own { "to" } else { "on" },
+                names.join(" and ")
+            ),
             16.0,
         ));
-        hint(ui, "You changed its settings and didn't save them.");
+        hint(ui, about);
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            if button(ui, "Save filter", Kind::Primary).clicked() {
+            if button(ui, save, Kind::Primary).clicked() {
                 go = v.save_filters();
             }
             if button(ui, "Don't save", Kind::Normal).clicked() {

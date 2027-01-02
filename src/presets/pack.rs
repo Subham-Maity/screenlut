@@ -1,16 +1,18 @@
-//! More built-in filters, which a release build puts into the program.
+//! More built-in filters, which a release build puts into the program. The app works without them.
 //!
-//! The app works without them. They are not encrypted and the app doesn't claim that: anyone who
-//! reads this code can read them. Layout: magic, length of the list, the list as JSON, then one table of
-//! 16-bit numbers per entry.
+//! The file with them is plain and stays on the PC of the developer: magic, length of the list, the
+//! list as JSON, then one table of 16-bit numbers per entry. Inside the program it is locked, see
+//! `seal.rs`.
 
+use super::seal::{self, MAGIC, TABLE};
 use crate::color::lut::{Lut3d, SIZE};
 use crate::color::tweak::Effects;
 use serde::{Deserialize, Serialize};
 
-const MAGIC: &[u8; 8] = b"SLPACK1\n";
 const VALUES: usize = SIZE * SIZE * SIZE * 3;
-const TABLE: usize = VALUES * 2;
+const _: () = assert!(TABLE == VALUES * 2);
+
+include!(concat!(env!("OUT_DIR"), "/key.rs"));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
@@ -24,34 +26,21 @@ pub struct Item {
 }
 
 /// Empty in a build from the public code.
-pub fn inside() -> &'static [u8] {
-    include_bytes!(concat!(env!("OUT_DIR"), "/filters.pack"))
+static INSIDE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/filters.pack"));
+
+/// The filters in this program. Their place in the list is the number of their table.
+pub fn list() -> Vec<Item> {
+    read_list(&key(), INSIDE).unwrap_or_default()
 }
 
-/// The list of filters, each with the place of its table.
-pub fn list(data: &[u8]) -> Result<Vec<(Item, usize)>, String> {
-    const DAMAGED: &str = "The filter pack is damaged.";
-    if data.is_empty() {
-        return Ok(Vec::new());
-    }
-    let rest = data.strip_prefix(MAGIC).ok_or(DAMAGED)?;
-    let (length, rest) = rest.split_first_chunk::<4>().ok_or(DAMAGED)?;
-    let length = u32::from_le_bytes(*length) as usize;
-    let text = rest.get(..length).ok_or(DAMAGED)?;
-    let items: Vec<Item> = serde_json::from_slice(text).map_err(|_| DAMAGED)?;
-    if rest.len() != length + items.len() * TABLE {
-        return Err(DAMAGED.into());
-    }
-    let start = MAGIC.len() + 4 + length;
-    Ok(items
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| (item, start + i * TABLE))
-        .collect())
+pub fn table(number: usize) -> Option<Lut3d> {
+    from_bytes(&seal::open_table(&key(), INSIDE, number)?)
 }
 
-pub fn table(data: &[u8], place: usize) -> Option<Lut3d> {
-    from_bytes(data.get(place..place + TABLE)?)
+fn read_list(key: &[u8; 32], sealed: &[u8]) -> Option<Vec<Item>> {
+    let (text, tables) = seal::open_list(key, sealed)?;
+    let items: Vec<Item> = serde_json::from_slice(&text).ok()?;
+    (items.len() == tables).then_some(items)
 }
 
 pub fn build(items: &[(Item, Lut3d)]) -> Vec<u8> {
@@ -101,25 +90,46 @@ mod tests {
             },
         };
         let dark = Lut3d::from_fn(SIZE, |c| c.map(|v| v * 0.5));
-        let data = build(&[(item("one"), Lut3d::identity()), (item("two"), dark)]);
-        let items = list(&data).unwrap();
+        let plain = build(&[(item("one"), Lut3d::identity()), (item("two"), dark)]);
+        let key = [7; 32];
+        let data = seal::seal(&key, &plain).unwrap();
+        let items = read_list(&key, &data).unwrap();
         assert_eq!(items.len(), 2);
-        assert_eq!(items[1].0.effects.clarity, 0.25);
-        let lut = table(&data, items[1].1).unwrap();
+        assert_eq!(items[1].effects.clarity, 0.25);
+        let lut = from_bytes(&seal::open_table(&key, &data, 1).unwrap()).unwrap();
         assert!((lut.sample([1.0; 3])[0] - 0.5).abs() < 1e-3);
+        assert!(seal::open_table(&key, &data, 2).is_none());
 
-        assert!(list(&data[..data.len() - 1]).is_err());
-        assert!(list(b"SLPACK1\n\xff\xff\xff\xff").is_err());
-        assert!(list(b"").unwrap().is_empty());
+        // Nothing readable is left, and the wrong key or a changed byte opens nothing
+        let has = |part: &[u8]| data.windows(part.len()).any(|w| w == part);
+        assert!(!has(b"About") && !has(MAGIC) && !has(&plain[plain.len() - 32..]));
+        assert!(read_list(&[8; 32], &data).is_none());
+        let mut broken = data.clone();
+        broken[40] ^= 1;
+        assert!(read_list(&key, &broken).is_none());
+        assert!(read_list(&key, &data[..data.len() - 1]).is_none());
+
+        assert!(seal::seal(&key, &plain[..plain.len() - 1]).is_none());
+        assert_eq!(seal::seal(&key, b""), Some(Vec::new()));
+    }
+
+    /// Also true for a release build with the filters of the author.
+    #[test]
+    fn the_key_is_not_written_down_in_the_program() {
+        let program = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+        let key = key();
+        for part in key.chunks(8) {
+            assert!(!program.windows(8).any(|w| w == part));
+        }
     }
 
     #[test]
     fn the_filters_inside_this_build_work() {
-        let data = inside();
-        for (item, place) in list(data).unwrap() {
+        assert_eq!(list().is_empty(), INSIDE.is_empty());
+        for (number, item) in list().iter().enumerate() {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
             assert!(item.id.chars().all(plain) && !item.name.is_empty());
-            assert!(table(data, place).is_some());
+            assert!(table(number).is_some());
         }
     }
 }

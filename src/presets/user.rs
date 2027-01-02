@@ -1,6 +1,6 @@
 //! The user's own presets: one small file each, which is also the format for sharing.
 
-use super::{pack, Look};
+use super::{library::NEUTRAL, pack, Look};
 use crate::color::tweak::Tweaks;
 use crate::color::{cube, lut::Lut3d};
 use crate::files;
@@ -78,6 +78,12 @@ impl Preset {
         preset.strength = preset.strength.clamp(0, 100);
         preset.tweaks = preset.tweaks.limited();
         Ok(preset)
+    }
+
+    /// Only the settings of the user, without a trace of the filter below them.
+    pub fn only_settings(mut self) -> Self {
+        self.base = Some(NEUTRAL.into());
+        self
     }
 
     pub fn lut(&self) -> Option<Lut3d> {
@@ -163,9 +169,9 @@ pub fn delete(id: &str) -> Result<(), String> {
     std::fs::remove_file(path).map_err(|e| format!("The preset can't be deleted: {e}"))
 }
 
-pub fn export(id: &str, to: &Path) -> Result<(), String> {
-    let preset = load(id).ok_or("Only your own presets can be exported.")?;
-    files::save(to, &preset).map_err(|e| format!("The file can't be saved: {e}"))
+/// `Library::to_share` says what may be in the file.
+pub fn export(preset: &Preset, to: &Path) -> Result<(), String> {
+    files::save(to, preset).map_err(|e| format!("The file can't be saved: {e}"))
 }
 
 /// Takes a shared preset or a `.cube` table.
