@@ -6,6 +6,7 @@ use super::originals::Store;
 use super::targets::{self, Target};
 use super::{hdr, Feature, Link, Monitor};
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,12 +33,16 @@ struct Line {
 
 pub struct Manager {
     monitors: Vec<Monitor>,
+    /// Monitors that are off or not connected right now, with everything that is known about them
+    away: BTreeMap<String, Monitor>,
     lines: BTreeMap<String, Line>,
     windows: Sender<WindowsJob>,
     store: Arc<Mutex<Store>>,
     tell: Tell,
     /// The window or auto mode needs the values inside the monitors
     wanted: bool,
+    /// No monitor is asked or changed while this is set
+    hold: Arc<AtomicBool>,
 }
 
 impl Manager {
@@ -50,11 +55,13 @@ impl Manager {
         std::thread::spawn(move || windows_thread(&jobs, &keep, &send));
         let manager = Self {
             monitors: Vec::new(),
+            away: BTreeMap::new(),
             lines: BTreeMap::new(),
             windows,
             store,
             tell,
             wanted: false,
+            hold: Arc::default(),
         };
         manager.refresh();
         manager
@@ -62,6 +69,11 @@ impl Manager {
 
     pub fn monitors(&self) -> &[Monitor] {
         &self.monitors
+    }
+
+    /// For screens that are off or waking up. What is asked for meanwhile waits.
+    pub fn hold(&self, on: bool) {
+        self.hold.store(on, Relaxed);
     }
 
     pub fn refresh(&self) {
@@ -139,9 +151,13 @@ impl Manager {
 
     /// Puts the original values back, on one monitor or on all.
     pub fn restore(&mut self, key: Option<&str>) {
-        for (name, line) in &self.lines {
-            if key.is_none_or(|k| k == name) {
-                let values = self.store.lock().unwrap().to_restore(name);
+        for m in &self.monitors {
+            let line = self
+                .lines
+                .get(&m.key)
+                .filter(|_| key.is_none_or(|k| k == m.key));
+            if let Some(line) = line {
+                let values = self.store.lock().unwrap().to_restore(&m.key, m.hdr);
                 self.put_back(line, values);
             }
         }
@@ -150,7 +166,9 @@ impl Manager {
     /// A connected monitor still has values of ours.
     pub fn is_changed(&self) -> bool {
         let store = self.store.lock().unwrap();
-        self.lines.keys().any(|key| store.is_changed(key))
+        self.monitors
+            .iter()
+            .any(|m| store.is_changed(&m.key, m.hdr))
     }
 
     fn put_back(&self, line: &Line, values: Vec<(Feature, i32)>) {
@@ -166,18 +184,31 @@ impl Manager {
         }
     }
 
+    /// Values of a run that crashed, as far as they can be put back now. The SDR brightness of
+    /// HDR has to wait until HDR is on, and a monitor until it is connected.
+    fn left_over(&self) -> Vec<(String, Vec<(Feature, i32)>)> {
+        let mut list = self.store.lock().unwrap().left_over();
+        for (key, values) in &mut list {
+            let monitor = self.monitors.iter().find(|m| m.key == *key);
+            let here = monitor.is_some() || self.monitors.is_empty();
+            let hdr = monitor.is_some_and(|m| m.hdr);
+            values.retain(|(f, _)| here && (hdr || *f != Feature::White));
+        }
+        list.retain(|(_, values)| !values.is_empty());
+        list
+    }
+
     pub fn has_left_over(&self) -> bool {
-        !self.store.lock().unwrap().left_over().is_empty()
+        !self.left_over().is_empty()
     }
 
     /// The answer to "Your monitor settings were not put back last time".
     pub fn answer_left_over(&mut self, restore: bool) {
-        let values = self.store.lock().unwrap().left_over();
         if !restore {
             self.store.lock().unwrap().forget_left_over();
             return;
         }
-        for (key, values) in values {
+        for (key, values) in self.left_over() {
             if let Some(line) = self.lines.get(&key) {
                 self.put_back(line, values);
             }
@@ -209,7 +240,8 @@ impl Manager {
             Report::Found(found) => self.found(found),
             Report::Problem(text) => problem = Some(text),
             Report::Monitor(key, answer) => {
-                let monitor = self.monitors.iter_mut().find(|m| m.key == key);
+                let here = self.monitors.iter_mut().find(|m| m.key == key);
+                let monitor = here.or_else(|| self.away.get_mut(&key));
                 match (answer, monitor) {
                     (Answer::Problem(text), _) => problem = Some(text),
                     (Answer::Controls(controls), Some(m)) => {
@@ -234,28 +266,27 @@ impl Manager {
     fn mark_changed(&mut self) {
         let store = self.store.lock().unwrap();
         for monitor in &mut self.monitors {
-            monitor.changed = store.is_changed(&monitor.key);
+            monitor.changed = store.is_changed(&monitor.key, monitor.hdr);
         }
     }
 
     fn found(&mut self, found: Vec<(Target, Option<hdr::State>, Option<i32>)>) {
+        if found.is_empty() {
+            // Only for a moment, while the displays change
+            return;
+        }
         let mut monitors = Vec::new();
-        self.lines
-            .retain(|key, _| found.iter().any(|(t, ..)| t.key == *key));
+        for old in std::mem::take(&mut self.monitors) {
+            self.away.insert(old.key.clone(), old);
+        }
         for (i, (target, state, white)) in found.into_iter().enumerate() {
-            let mut monitor = self
-                .monitors
-                .iter()
-                .find(|m| m.key == target.key)
-                .cloned()
-                .unwrap_or_default();
-            let moved = monitor.display != target.display;
+            let mut monitor = self.away.remove(&target.key).unwrap_or_default();
             let hdr = state.is_some_and(|s| s.on);
             if monitor.hdr != hdr && monitor.link == Link::Ready {
                 // Many monitors keep separate values for HDR
                 monitor.link = Link::NotAsked;
             }
-            if moved || !self.lines.contains_key(&target.key) {
+            if !self.lines.contains_key(&target.key) {
                 let avoided = self.store.lock().unwrap().is_avoided(&target.key);
                 monitor.link = if avoided {
                     Link::Avoided
@@ -265,6 +296,9 @@ impl Manager {
                 self.lines
                     .insert(target.key.clone(), self.line(target.clone()));
             } else if let Some(line) = self.lines.get_mut(&target.key) {
+                if line.target.display != target.display {
+                    let _ = line.jobs.send(Job::Moved(target.clone()));
+                }
                 line.target = target.clone();
             }
             monitor.key = target.key;
@@ -289,8 +323,9 @@ impl Manager {
         let (jobs, inbox) = channel();
         let (store, tell) = (Arc::clone(&self.store), Arc::clone(&self.tell));
         let (key, for_thread) = (target.key.clone(), target.clone());
+        let hold = Arc::clone(&self.hold);
         std::thread::spawn(move || {
-            ddc::run(for_thread, store, inbox, |answer| {
+            ddc::run(for_thread, store, hold, inbox, |answer| {
                 tell(Report::Monitor(key.clone(), answer))
             });
         });
@@ -347,7 +382,11 @@ fn windows_thread(jobs: &Receiver<WindowsJob>, store: &Mutex<Store>, tell: &Tell
 fn now(target: &Target, feature: Feature) -> Option<i32> {
     match feature {
         Feature::Hdr => hdr::state(target).map(|s| s.on as i32),
-        Feature::White => hdr::white_nits(target).map(|n| n.round() as i32),
+        // While HDR is off, Windows gives a number that means nothing
+        Feature::White => hdr::state(target)
+            .filter(|s| s.on)
+            .and_then(|_| hdr::white_nits(target))
+            .map(|n| n.round() as i32),
         _ => None,
     }
 }

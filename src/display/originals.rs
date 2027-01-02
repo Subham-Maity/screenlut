@@ -145,19 +145,20 @@ impl Store {
         first || new
     }
 
-    /// What "Reset everything" puts back, in the right order.
-    pub fn to_restore(&self, key: &str) -> Vec<(Feature, i32)> {
+    /// What "Reset everything" puts back, in the right order. The SDR brightness of HDR can only
+    /// be changed while HDR is on.
+    pub fn to_restore(&self, key: &str, hdr: bool) -> Vec<(Feature, i32)> {
         let values = self.saved.monitors.get(key);
         values
             .into_iter()
             .flatten()
-            .filter(|(_, o)| o.changed)
+            .filter(|(f, o)| o.changed && (hdr || **f != Feature::White))
             .map(|(f, o)| (*f, o.value))
             .collect()
     }
 
-    pub fn is_changed(&self, key: &str) -> bool {
-        !self.to_restore(key).is_empty()
+    pub fn is_changed(&self, key: &str, hdr: bool) -> bool {
+        !self.to_restore(key, hdr).is_empty()
     }
 
     pub fn restored(&mut self, key: &str, feature: Feature) {
@@ -256,7 +257,7 @@ mod tests {
         assert!(store.is_noted("a", Feature::Temperature));
         // Low blue light moves the other two, so it goes back first
         assert_eq!(
-            store.to_restore("a"),
+            store.to_restore("a", true),
             vec![
                 (Feature::BlueLight, 0),
                 (Feature::Temperature, 4),
@@ -288,16 +289,16 @@ mod tests {
             vec![("a".into(), vec![(Feature::Brightness, 30)])]
         );
         assert_eq!(
-            store.to_restore("a"),
+            store.to_restore("a", true),
             vec![(Feature::Hdr, 0), (Feature::Brightness, 70)]
         );
         store.restored("a", Feature::Brightness);
         store.restored("a", Feature::Hdr);
-        assert!(!store.is_changed("a") && store.left_over().is_empty());
+        assert!(!store.is_changed("a", true) && store.left_over().is_empty());
 
         // The user changed the monitor by hand in between: that is the new original
         store.before_change("a", Feature::Brightness, 55).unwrap();
-        assert_eq!(store.to_restore("a"), vec![(Feature::Brightness, 55)]);
+        assert_eq!(store.to_restore("a", true), vec![(Feature::Brightness, 55)]);
     }
 
     #[test]
