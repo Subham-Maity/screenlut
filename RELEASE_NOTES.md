@@ -21,7 +21,7 @@ Everything is on one page now, you can save whole setups as profiles, and 32 new
 - Shade, strength and light of six single colours
 - A live preview of before and after: on a sample, on your own picture, or on what a monitor shows right now
 
-Your settings and filters from 0.1.0 stay. To update, run the new installer.
+Your settings and filters from 0.1.0 stay. To update, choose **Exit** in the tray menu of ScreenLUT, then run the new installer.
 
 ## Download
 
