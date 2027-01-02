@@ -2,6 +2,7 @@
 
 use crate::display::Monitor;
 use crate::presets::Library;
+use crate::profile::MONITOR_DEFAULT;
 use crate::state::{FilterState, Settings};
 use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -119,8 +120,13 @@ impl Tray {
             filter: settings.look_on(monitors.first()).filter.clone(),
             filters,
             profile: settings.profile.clone(),
-            profiles: (settings.profiles.iter())
-                .map(|p| (p.id.clone(), p.name.clone()))
+            profiles: std::iter::once((MONITOR_DEFAULT.into(), "Monitor default".into()))
+                .chain(
+                    settings
+                        .profiles
+                        .iter()
+                        .map(|p| (p.id.clone(), p.name.clone())),
+                )
                 .collect(),
             monitors: monitors
                 .iter()
@@ -149,7 +155,7 @@ impl Tray {
         items.push((open.id().clone(), Entry::Open));
         let toggle = CheckMenuItem::new("Filter", true, shown.on, None);
         items.push((toggle.id().clone(), Entry::Toggle));
-        let auto = CheckMenuItem::new("Auto mode", true, shown.auto, None);
+        let auto = CheckMenuItem::new("Another look for HDR", true, shown.auto, None);
         items.push((auto.id().clone(), Entry::Auto));
         let _ = menu.append_items(&[&open, &line(), &toggle]);
 
@@ -159,7 +165,7 @@ impl Tray {
             items.push((item.id().clone(), Entry::Filter(id.clone())));
             let _ = filters.append(&item);
         }
-        if !shown.profiles.is_empty() {
+        {
             let profiles = Submenu::new("Profiles", true);
             for (id, name) in &shown.profiles {
                 let item = CheckMenuItem::new(name, true, shown.profile.as_ref() == Some(id), None);

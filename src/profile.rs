@@ -7,6 +7,9 @@ use crate::state::{Auto, Settings};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The profile that is always there: no filter, and every monitor as its owner set it.
+pub const MONITOR_DEFAULT: &str = "monitor-default";
+
 /// The values inside one monitor.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -100,11 +103,31 @@ impl Profile {
         settings.own = self.own.clone();
         settings.skip = self.skip.clone();
         settings.auto = self.auto.clone();
+        settings.profile_on.clear();
         settings.leave = monitors
             .iter()
             .filter(|m| !self.monitors.contains_key(&m.key))
             .map(|m| m.key.clone())
             .collect();
+    }
+
+    /// Only what it says about one monitor. The others keep what they have.
+    pub fn put_on(&self, settings: &mut Settings, key: &str) {
+        settings.skip.retain(|k| k != key);
+        if !self.filter_on || self.skip.iter().any(|k| k == key) {
+            settings.own.remove(key);
+            settings.skip.push(key.into());
+        } else {
+            settings.own.insert(key.into(), self.look_on(key).clone());
+        }
+        if self.monitors.contains_key(key) {
+            settings.leave.retain(|k| k != key);
+        }
+        settings.profile_on.insert(key.into(), self.id.clone());
+    }
+
+    fn look_on(&self, key: &str) -> &Look {
+        self.own.get(key).unwrap_or_else(|| self.main_look())
     }
 
     /// What one monitor gets. Auto mode has its own brightness and contrast, and they win.
@@ -157,6 +180,45 @@ impl Settings {
         self.profiles.iter_mut().find(|p| p.id == id)
     }
 
+    /// The profile that only this monitor uses, as long as its look is still the same.
+    pub fn profile_on(&self, key: &str) -> Option<&Profile> {
+        let id = self.profile_on.get(key)?;
+        let profile = self.profiles.iter().find(|p| p.id == *id)?;
+        let same = match self.own.get(key) {
+            Some(look) => look == profile.look_on(key),
+            None => self.skip.iter().any(|k| k == key),
+        };
+        same.then_some(profile)
+    }
+
+    /// Nothing of the user is in the way of the monitors' own picture.
+    pub fn is_plain(&self, monitors: &[Monitor], on: bool) -> bool {
+        // After a reset the monitors need a moment to take their old values back
+        let at_rest = self.profile.as_deref() == Some(MONITOR_DEFAULT);
+        !on && !self.auto.on && (at_rest || !monitors.iter().any(|m| m.changed))
+    }
+
+    /// Everything except the monitors, which put their own values back.
+    pub fn make_plain(&mut self) {
+        self.profile = Some(MONITOR_DEFAULT.into());
+        self.own.clear();
+        self.skip.clear();
+        self.leave.clear();
+        self.profile_on.clear();
+        self.auto.on = false;
+    }
+
+    /// What is set up right now, to bring it back after a reset.
+    pub fn now_as_profile(&self, monitors: &[Monitor], on: bool) -> Profile {
+        let mut now = Profile {
+            id: self.profile.clone().unwrap_or_default(),
+            name: "Your last setup".into(),
+            ..Default::default()
+        };
+        now.save(self, monitors, on);
+        now
+    }
+
     /// The one after the current one, for the hotkey.
     pub fn next_profile(&self) -> Option<&Profile> {
         let now = (self.profiles.iter()).position(|p| Some(&p.id) == self.profile.as_ref());
@@ -166,6 +228,7 @@ impl Settings {
 
     pub fn delete_profile(&mut self, id: &str) {
         self.profiles.retain(|p| p.id != id);
+        self.profile_on.retain(|_, p| p != id);
         for place in [&mut self.profile, &mut self.start_profile] {
             if place.as_deref() == Some(id) {
                 *place = None;
@@ -243,6 +306,50 @@ mod tests {
         assert_eq!(film.values_for(&m).unwrap(), [(Feature::Brightness, 40)]);
         m.hdr = true;
         assert_eq!(film.values_for(&m).unwrap(), [(Feature::Brightness, 90)]);
+    }
+
+    #[test]
+    fn a_profile_can_be_used_on_one_monitor_only() {
+        let monitors = [monitor("a", 40), monitor("b", 70)];
+        let mut settings = Settings::default();
+        settings.look.filter = "warm-evening".into();
+        let film = Profile::new("Film", &settings, &monitors, true).unwrap();
+        let mut now = Settings {
+            skip: vec!["b".into()],
+            profiles: vec![film.clone()],
+            ..Default::default()
+        };
+        film.put_on(&mut now, "b");
+        assert_eq!(now.own["b"].filter, "warm-evening");
+        assert!(now.skip.is_empty() && now.look == Look::default());
+        assert_eq!(now.profile_on("b").unwrap().name, "Film");
+        assert!(now.profile_on("a").is_none());
+        // Changed by hand, so it is not that profile any more
+        now.own.get_mut("b").unwrap().strength = 3;
+        assert!(now.profile_on("b").is_none());
+
+        let off = Profile {
+            filter_on: false,
+            ..film
+        };
+        off.put_on(&mut now, "b");
+        assert!(now.own.is_empty() && now.skip == ["b"]);
+    }
+
+    #[test]
+    fn a_reset_can_be_undone() {
+        let monitors = [monitor("a", 40)];
+        let mut s = Settings::default();
+        assert!(s.is_plain(&monitors, false) && !s.is_plain(&monitors, true));
+        s.look.filter = "warm-evening".into();
+        s.skip.push("a".into());
+        s.auto.on = true;
+        let before = s.clone();
+        let last = s.now_as_profile(&monitors, true);
+        s.make_plain();
+        assert!(s.is_plain(&monitors, false) && s.skip.is_empty());
+        last.load(&mut s, &monitors);
+        assert!(s.skip == before.skip && s.auto == before.auto && last.filter_on);
     }
 
     #[test]

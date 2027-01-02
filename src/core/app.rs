@@ -2,12 +2,18 @@
 
 use super::child::{Child, Job};
 use super::foreground::{self, Watch};
+use super::power::Rest;
 use super::tray::{Pick, Tray};
 use super::watchdog::Watchdog;
-use super::{hotkeys, startup, Event, FRONT, LEAVE, SAVE, SETTLE, TICK, UNINSTALL, WAKE};
+use super::{
+    hotkeys, startup, Event, AWAKE, CALM, FRONT, LEAVE, SAVE, SETTLE, TICK, UNINSTALL, WAKE,
+};
 use crate::display::{Feature, Manager};
+use crate::ipc::{FromFilter, Quality};
 use crate::presets::Library;
+use crate::profile::MONITOR_DEFAULT;
 use crate::state::*;
+use crate::update;
 use std::collections::BTreeMap;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use windows::core::w;
@@ -36,6 +42,8 @@ pub struct App {
     /// How often `goodbye` has looked whether the monitors are done
     pub(super) farewells: u32,
     pub(super) front: Option<Watch>,
+    /// The screens are off, or have just come back
+    pub(super) rest: Rest,
     /// The profile for the start, which waits for the list of monitors
     pub(super) pending: Option<String>,
     pub(super) events: Receiver<Event>,
@@ -83,6 +91,7 @@ impl App {
             displays: Vec::new(),
             farewells: 0,
             front: None,
+            rest: Rest::default(),
             pending: None,
             events,
             send,
@@ -96,6 +105,7 @@ impl App {
             startup::set(true);
         }
         self.watch_front();
+        std::thread::spawn(update::clean_up);
         let start = self.settings.start_profile.clone();
         if start.is_some() && !self.manager.has_left_over() {
             self.pending = start;
@@ -111,7 +121,11 @@ impl App {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::Filter(number, message) => {
+                    let slow = matches!(message, FromFilter::Slow);
                     self.watchdog.message(number, message);
+                    if slow {
+                        self.too_slow();
+                    }
                 }
                 Event::FilterGone(number) => {
                     if self.watchdog.gone(number) {
@@ -209,6 +223,15 @@ impl App {
                 self.stop_timer(SETTLE);
                 self.manager.refresh();
             }
+            AWAKE => {
+                self.stop_timer(AWAKE);
+                self.awake();
+                self.after_change();
+            }
+            CALM => {
+                self.stop_timer(CALM);
+                self.manager.hold(false);
+            }
             SAVE => {
                 self.stop_timer(SAVE);
                 let _ = self.settings.save();
@@ -266,9 +289,17 @@ impl App {
                 monitor,
                 feature,
                 value,
-            } => self.manager.set(&monitor, feature, value),
-            FromUi::Profile(id) => self.use_profile(&id),
-            FromUi::Restore(Some(monitor)) => self.manager.restore(Some(&monitor)),
+            } => {
+                if self.settings.profile.as_deref() == Some(MONITOR_DEFAULT) {
+                    self.settings.profile = None;
+                }
+                self.manager.set(&monitor, feature, value);
+            }
+            FromUi::Profile { id, on: None } => self.use_profile(&id),
+            FromUi::Profile { id, on: Some(key) } => self.use_profile_on(&id, &key),
+            FromUi::OldValues(monitor) => self.manager.restore(Some(&monitor)),
+            FromUi::BringBack => self.bring_back(),
+            FromUi::Restore(Some(monitor)) => self.reset_one(&monitor),
             FromUi::Restore(None) => self.reset_everything(),
             FromUi::Accept(monitor) => self.manager.accept(&monitor),
             FromUi::TryAgain(monitor) => self.manager.try_again(&monitor),
@@ -279,12 +310,13 @@ impl App {
                 self.taken = hotkeys::register(self.window, &self.settings.hotkeys);
             }
             FromUi::PresetsChanged => {
+                // The filter reads new presets by itself
                 self.library = Library::load();
-                // The filter reads presets by itself, but a changed one has the same ID
-                if self.watchdog.is_running() {
-                    self.start_filter();
-                }
             }
+            FromUi::Install(file) => match update::hand_over(&file) {
+                Ok(()) => self.leave(),
+                Err(problem) => self.say(problem),
+            },
             FromUi::Exit => self.leave(),
         }
     }
@@ -358,7 +390,7 @@ impl App {
     }
 
     /// Keeps the timer, the tray and the window in step with what just happened.
-    fn after_change(&mut self) {
+    pub(super) fn after_change(&mut self) {
         // Ticking all the time would cost power for nothing
         if self.watchdog.is_running() {
             unsafe {
@@ -406,7 +438,7 @@ impl App {
         if let Some(mut ui) = self.ui.take() {
             ui.kill();
         }
-        if self.settings.basic {
+        if self.settings.quality_now() == Quality::Basic {
             // The basic look gets a moment to give the colours back
             std::thread::sleep(std::time::Duration::from_millis(300));
         }
