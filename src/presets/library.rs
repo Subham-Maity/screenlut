@@ -4,7 +4,6 @@ use super::{pack, user, Look};
 use crate::color::lut::Lut3d;
 use crate::color::recipe::Recipe;
 use crate::color::tweak::{Effects, Tweaks};
-use std::path::PathBuf;
 
 const STARTERS: &[&str] = &[
     include_str!("../../filters/starter/teal-and-amber.json"),
@@ -27,10 +26,8 @@ pub enum Kind {
 #[derive(Debug, Clone)]
 enum Source {
     Recipe(Box<Recipe>),
-    Pack {
-        path: PathBuf,
-        place: u64,
-    },
+    /// The place of its table
+    Pack(usize),
     /// A filter of this list with changes
     Based(String),
     /// A table inside the user's own preset file
@@ -69,23 +66,18 @@ pub struct Library {
 impl Library {
     pub fn load() -> Self {
         let mut entries = Vec::new();
-        if let Some(path) = pack::beside_the_program() {
-            for (item, place) in pack::list(&path).unwrap_or_default() {
-                entries.push(Entry {
-                    id: item.id,
-                    name: item.name,
-                    about: item.about,
-                    kind: Kind::Builtin,
-                    strength: 100,
-                    usable: true,
-                    effects: item.effects,
-                    tweaks: Tweaks::default(),
-                    source: Source::Pack {
-                        path: path.clone(),
-                        place,
-                    },
-                });
-            }
+        for (item, place) in pack::list(pack::inside()).unwrap_or_default() {
+            entries.push(Entry {
+                id: item.id,
+                name: item.name,
+                about: item.about,
+                kind: Kind::Builtin,
+                strength: item.strength,
+                usable: true,
+                effects: item.effects,
+                tweaks: Tweaks::default(),
+                source: Source::Pack(place),
+            });
         }
         for recipe in starters() {
             entries.push(Entry {
@@ -175,7 +167,7 @@ impl Library {
     fn table(&self, entry: &Entry) -> Option<Lut3d> {
         match &entry.source {
             Source::Recipe(recipe) => Some(recipe.lut()),
-            Source::Pack { path, place } => pack::table(path, *place),
+            Source::Pack(place) => pack::table(pack::inside(), *place),
             Source::Table => user::load(&entry.id)?.lut(),
             Source::Based(base) => {
                 let base = self.find(base).filter(|b| b.kind != Kind::Mine)?;

@@ -1,15 +1,12 @@
-//! A file with more built-in filters, `filters.slpack`, next to the program.
+//! More built-in filters, which a release build puts into the program.
 //!
-//! The app works without it. It is not encrypted and doesn't claim to be: anyone who reads this
-//! code can read the file. Layout: magic, length of the list, the list as JSON, then one table of
+//! The app works without them. They are not encrypted and the app doesn't claim that: anyone who
+//! reads this code can read them. Layout: magic, length of the list, the list as JSON, then one table of
 //! 16-bit numbers per entry.
 
 use crate::color::lut::{Lut3d, SIZE};
 use crate::color::tweak::Effects;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 8] = b"SLPACK1\n";
 const VALUES: usize = SIZE * SIZE * SIZE * 3;
@@ -20,51 +17,41 @@ pub struct Item {
     pub id: String,
     pub name: String,
     pub about: String,
+    /// The strength it starts with, in percent
+    pub strength: i32,
     #[serde(flatten)]
     pub effects: Effects,
 }
 
-pub fn beside_the_program() -> Option<PathBuf> {
-    let path = std::env::current_exe()
-        .ok()?
-        .with_file_name("filters.slpack");
-    path.is_file().then_some(path)
+/// Empty in a build from the public code.
+pub fn inside() -> &'static [u8] {
+    include_bytes!(concat!(env!("OUT_DIR"), "/filters.pack"))
 }
 
-/// The list of filters, each with the place of its table in the file.
-pub fn list(path: &Path) -> Result<Vec<(Item, u64)>, String> {
-    let read = |e: std::io::Error| format!("The filter pack can't be read: {e}");
-    let mut file = File::open(path).map_err(read)?;
-    let size = file.metadata().map_err(read)?.len();
-    let mut head = [0u8; 12];
-    file.read_exact(&mut head).map_err(read)?;
-    if &head[..8] != MAGIC {
-        return Err("The filter pack is from another version.".into());
+/// The list of filters, each with the place of its table.
+pub fn list(data: &[u8]) -> Result<Vec<(Item, usize)>, String> {
+    const DAMAGED: &str = "The filter pack is damaged.";
+    if data.is_empty() {
+        return Ok(Vec::new());
     }
-    let length = u32::from_le_bytes([head[8], head[9], head[10], head[11]]) as u64;
-    if length > 1024 * 1024 || 12 + length > size {
-        return Err("The filter pack is damaged.".into());
+    let rest = data.strip_prefix(MAGIC).ok_or(DAMAGED)?;
+    let (length, rest) = rest.split_first_chunk::<4>().ok_or(DAMAGED)?;
+    let length = u32::from_le_bytes(*length) as usize;
+    let text = rest.get(..length).ok_or(DAMAGED)?;
+    let items: Vec<Item> = serde_json::from_slice(text).map_err(|_| DAMAGED)?;
+    if rest.len() != length + items.len() * TABLE {
+        return Err(DAMAGED.into());
     }
-    let mut text = vec![0u8; length as usize];
-    file.read_exact(&mut text).map_err(read)?;
-    let items: Vec<Item> =
-        serde_json::from_slice(&text).map_err(|_| "The filter pack is damaged.".to_string())?;
-    if 12 + length + (items.len() * TABLE) as u64 != size {
-        return Err("The filter pack is damaged.".into());
-    }
+    let start = MAGIC.len() + 4 + length;
     Ok(items
         .into_iter()
         .enumerate()
-        .map(|(i, item)| (item, 12 + length + (i * TABLE) as u64))
+        .map(|(i, item)| (item, start + i * TABLE))
         .collect())
 }
 
-pub fn table(path: &Path, place: u64) -> Option<Lut3d> {
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(place)).ok()?;
-    let mut bytes = vec![0u8; TABLE];
-    file.read_exact(&mut bytes).ok()?;
-    from_bytes(&bytes)
+pub fn table(data: &[u8], place: usize) -> Option<Lut3d> {
+    from_bytes(data.get(place..place + TABLE)?)
 }
 
 pub fn build(items: &[(Item, Lut3d)]) -> Vec<u8> {
@@ -103,12 +90,11 @@ mod tests {
 
     #[test]
     fn a_pack_can_be_read_again() {
-        let folder = crate::files::scratch("pack");
-        let path = folder.join("test.slpack");
         let item = |id: &str| Item {
             id: id.into(),
             name: "Name".into(),
             about: "About".into(),
+            strength: 80,
             effects: Effects {
                 clarity: 0.25,
                 ..Default::default()
@@ -116,16 +102,24 @@ mod tests {
         };
         let dark = Lut3d::from_fn(SIZE, |c| c.map(|v| v * 0.5));
         let data = build(&[(item("one"), Lut3d::identity()), (item("two"), dark)]);
-        std::fs::write(&path, &data).unwrap();
-        let items = list(&path).unwrap();
+        let items = list(&data).unwrap();
         assert_eq!(items.len(), 2);
         assert_eq!(items[1].0.effects.clarity, 0.25);
-        let lut = table(&path, items[1].1).unwrap();
+        let lut = table(&data, items[1].1).unwrap();
         assert!((lut.sample([1.0; 3])[0] - 0.5).abs() < 1e-3);
 
-        std::fs::write(&path, &data[..data.len() - 1]).unwrap();
-        assert!(list(&path).is_err());
-        std::fs::write(&path, b"SLPACK1\n\xff\xff\xff\xff").unwrap();
-        assert!(list(&path).is_err());
+        assert!(list(&data[..data.len() - 1]).is_err());
+        assert!(list(b"SLPACK1\n\xff\xff\xff\xff").is_err());
+        assert!(list(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_filters_inside_this_build_work() {
+        let data = inside();
+        for (item, place) in list(data).unwrap() {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+            assert!(item.id.chars().all(plain) && !item.name.is_empty());
+            assert!(table(data, place).is_some());
+        }
     }
 }

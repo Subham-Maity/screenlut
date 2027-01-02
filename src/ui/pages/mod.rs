@@ -1,22 +1,18 @@
 //! One file per page.
 
 mod app;
-mod auto;
 mod check;
-mod filters;
-mod home;
 mod hotkeys;
-mod monitors;
+pub mod setup;
 
 use super::view::View;
 use eframe::egui::Ui;
+use setup::Tab;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
-    Home,
-    Filters,
-    Monitors,
-    Auto,
+    /// Filter, monitors and auto mode
+    Setup,
     Hotkeys,
     Check,
     App,
@@ -24,15 +20,17 @@ pub enum Page {
 
 impl Page {
     /// For `--page <name>`, which opens the window on a page.
-    pub fn from_name(name: &str) -> Option<Self> {
+    pub fn from_name(name: &str) -> Option<(Self, Tab)> {
+        let setup = |tab| (Page::Setup, tab);
+        let plain = |page| (page, Tab::default());
         Some(match name.to_lowercase().as_str() {
-            "home" => Page::Home,
-            "filters" => Page::Filters,
-            "monitors" => Page::Monitors,
-            "auto" => Page::Auto,
-            "hotkeys" => Page::Hotkeys,
-            "check" => Page::Check,
-            "app" => Page::App,
+            "setup" | "filters" => setup(Tab::Filter),
+            "monitors" => setup(Tab::Monitors),
+            "auto" => setup(Tab::Auto),
+            "all" => setup(Tab::All),
+            "hotkeys" => plain(Page::Hotkeys),
+            "check" => plain(Page::Check),
+            "app" => plain(Page::App),
             _ => return None,
         })
     }
@@ -40,10 +38,7 @@ impl Page {
 
 pub fn show(ui: &mut Ui, v: &mut View) {
     match v.page {
-        Page::Home => home::page(ui, v),
-        Page::Filters => filters::page(ui, v),
-        Page::Monitors => monitors::page(ui, v),
-        Page::Auto => auto::page(ui, v),
+        Page::Setup => setup::page(ui, v),
         Page::Hotkeys => hotkeys::page(ui, v),
         Page::Check => check::page(ui, v),
         Page::App => app::page(ui, v),
@@ -51,6 +46,14 @@ pub fn show(ui: &mut Ui, v: &mut View) {
 }
 
 pub const GUIDE: &[(&str, &str)] = &[
+    (
+        "Profiles",
+        "A profile is everything together: the filter, the settings of each monitor and auto mode. Make one per film, one for the evening, and one for work. A click on the left, the tray menu or the hotkey changes to it. The default profile is used when ScreenLUT starts. Whether HDR is on and the volume are never part of a profile.",
+    ),
+    (
+        "Filter, monitor or auto mode?",
+        "The filter changes the colours of the picture on your PC. The monitor settings change the screen itself, as its own buttons do. Auto mode only decides which look is used in SDR and which in HDR.",
+    ),
     (
         "The filter",
         "ScreenLUT looks at the picture of each monitor, changes its colours on the graphics card and shows the result on top. Your mouse and keyboard go straight through it. It works with every player and with the browser.",
@@ -69,7 +72,7 @@ pub const GUIDE: &[(&str, &str)] = &[
     ),
     (
         "Games",
-        "Turn the filter off in online games with anti-cheat. It can also switch off G-SYNC while it is on. Add a game under Auto mode and the filter pauses by itself.",
+        "Turn the filter off in online games with anti-cheat. It can also switch off G-SYNC while it is on. Add a game under App settings and the filter pauses by itself.",
     ),
     (
         "Basic look",

@@ -301,7 +301,7 @@ impl Session<'_> {
                 crate::display::white_nits(&self.output.name).unwrap_or(203.0)
             }
         };
-        let look = if hdr { &setup.hdr } else { &setup.sdr };
+        let look = setup.look(&self.output.name, hdr);
         if self.library.find(&look.filter).is_none() {
             // Saved a moment ago in the window
             self.library = Library::load();

@@ -39,5 +39,5 @@ The window is made with [egui](https://github.com/emilk/egui), the tray icon wit
 ## Filters
 
 The starter filters in [filters/starter](filters/starter) are made for this project and are under the
-MIT License too. A release can also contain a `filters.slpack` file with filters of the author. That
-file is not in this repository and is not under the MIT License.
+MIT License too. The releases also contain filters of the author. Those are not in this repository and
+are not under the MIT License.

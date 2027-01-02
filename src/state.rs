@@ -4,7 +4,9 @@ use crate::display::{Feature, Monitor};
 use crate::files;
 use crate::ipc::{Anchor, Method, Phase, Setup, Stats};
 use crate::presets::{Library, Look};
+use crate::profile::Profile;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// What auto mode uses for one kind of picture.
@@ -25,15 +27,29 @@ pub struct Auto {
     pub hdr: Mode,
 }
 
+impl Auto {
+    /// What it sets inside a monitor for this kind of picture.
+    pub fn values(&self, hdr: bool) -> impl Iterator<Item = (Feature, i32)> {
+        let mode = if hdr { &self.hdr } else { &self.sdr };
+        [
+            (Feature::Brightness, mode.brightness),
+            (Feature::Contrast, mode.contrast),
+        ]
+        .into_iter()
+        .filter_map(|(f, value)| Some((f, value?)))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Action {
     Filter,
     Next,
     Panic,
+    Profile,
 }
 
 impl Action {
-    pub const ALL: [Action; 3] = [Action::Filter, Action::Next, Action::Panic];
+    pub const ALL: [Action; 4] = [Action::Filter, Action::Next, Action::Panic, Action::Profile];
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -42,6 +58,7 @@ pub struct Hotkeys {
     pub filter: String,
     pub next: String,
     pub panic: String,
+    pub profile: String,
 }
 
 impl Default for Hotkeys {
@@ -50,6 +67,7 @@ impl Default for Hotkeys {
             filter: "Ctrl+Alt+F".into(),
             next: "Ctrl+Alt+N".into(),
             panic: "Ctrl+Alt+Shift+Backspace".into(),
+            profile: "Ctrl+Alt+P".into(),
         }
     }
 }
@@ -60,6 +78,7 @@ impl Hotkeys {
             Action::Filter => &self.filter,
             Action::Next => &self.next,
             Action::Panic => &self.panic,
+            Action::Profile => &self.profile,
         }
     }
 
@@ -68,6 +87,7 @@ impl Hotkeys {
             Action::Filter => &mut self.filter,
             Action::Next => &mut self.next,
             Action::Panic => &mut self.panic,
+            Action::Profile => &mut self.profile,
         }
     }
 }
@@ -82,11 +102,20 @@ pub struct Settings {
     pub was_on: bool,
     pub welcomed: bool,
     pub look: Look,
+    /// Monitors with a look of their own, which also wins over auto mode
+    pub own: BTreeMap<String, Look>,
     pub favourites: Vec<String>,
     pub basic: bool,
     /// Keys of monitors without the filter
     pub skip: Vec<String>,
     pub auto: Auto,
+    /// Keys of monitors whose own settings the profile and auto mode leave alone
+    pub leave: Vec<String>,
+    pub profiles: Vec<Profile>,
+    /// The profile in use
+    pub profile: Option<String>,
+    /// The profile that the app starts with
+    pub start_profile: Option<String>,
     pub hdr_off_at_shutdown: bool,
     pub anchor: Anchor,
     pub method: Method,
@@ -104,10 +133,15 @@ impl Default for Settings {
             was_on: false,
             welcomed: false,
             look: Look::default(),
+            own: BTreeMap::new(),
             favourites: Vec::new(),
             basic: false,
             skip: Vec::new(),
             auto: Auto::default(),
+            leave: Vec::new(),
+            profiles: Vec::new(),
+            profile: None,
+            start_profile: None,
             hdr_off_at_shutdown: false,
             anchor: Anchor::default(),
             method: Method::default(),
@@ -133,9 +167,22 @@ impl Settings {
     }
 
     fn limited(mut self) -> Self {
-        self.look = self.look.limited();
-        for mode in [&mut self.auto.sdr, &mut self.auto.hdr] {
-            mode.look = std::mem::take(&mut mode.look).limited();
+        let looks = [
+            &mut self.look,
+            &mut self.auto.sdr.look,
+            &mut self.auto.hdr.look,
+        ];
+        let in_profiles = self.profiles.iter_mut().flat_map(|p| {
+            [&mut p.look, &mut p.auto.sdr.look, &mut p.auto.hdr.look]
+                .into_iter()
+                .chain(p.own.values_mut())
+        });
+        for look in looks
+            .into_iter()
+            .chain(self.own.values_mut())
+            .chain(in_profiles)
+        {
+            *look = std::mem::take(look).limited();
         }
         self
     }
@@ -157,6 +204,22 @@ impl Settings {
         }
     }
 
+    /// The look of one monitor, with its own one first.
+    pub fn look_on(&self, monitor: Option<&Monitor>) -> &Look {
+        monitor
+            .and_then(|m| self.own.get(&m.key))
+            .unwrap_or_else(|| self.look_for(monitor.is_some_and(|m| m.hdr)))
+    }
+
+    pub fn look_on_mut(&mut self, monitor: Option<&Monitor>) -> &mut Look {
+        match monitor {
+            Some(m) if self.own.contains_key(&m.key) => {
+                self.own.get_mut(&m.key).expect("just looked")
+            }
+            _ => self.look_for_mut(monitor.is_some_and(|m| m.hdr)),
+        }
+    }
+
     /// What the filter process needs of all this.
     pub fn setup(&self, monitors: &[Monitor], split: bool) -> Setup {
         Setup {
@@ -166,6 +229,10 @@ impl Settings {
                 .iter()
                 .filter(|m| self.skip.contains(&m.key))
                 .map(|m| m.display.clone())
+                .collect(),
+            own: monitors
+                .iter()
+                .filter_map(|m| Some((m.display.clone(), self.own.get(&m.key)?.clone())))
                 .collect(),
             anchor: self.anchor,
             method: self.method,
@@ -243,6 +310,8 @@ pub enum FromUi {
         feature: Feature,
         value: i32,
     },
+    /// Use one of the saved profiles
+    Profile(String),
     /// One monitor, or everything and the filter too
     Restore(Option<String>),
     Accept(String),
@@ -262,8 +331,9 @@ pub enum FromUi {
 
 /// What is going on, in one sentence. Also used by the window.
 pub fn headline(s: &Snapshot, library: &Library) -> String {
-    let hdr = s.monitors.first().is_some_and(|m: &Monitor| m.hdr);
-    let look = s.settings.look_for(hdr);
+    let main = s.monitors.first();
+    let hdr = main.is_some_and(|m| m.hdr);
+    let look = s.settings.look_on(main);
     match &s.filter {
         FilterState::Off if hdr => "HDR is on, filter off".into(),
         FilterState::Off => "Filter off".into(),
@@ -293,6 +363,50 @@ mod tests {
         assert!(!s.dark);
         assert_eq!(s.look.strength, 100);
         assert_eq!(s.hotkeys, Hotkeys::default());
+    }
+
+    #[test]
+    fn settings_of_the_first_version_stay() {
+        let text = r#"{"dark":true,"start_with_windows":true,"resume":false,"was_on":true,
+            "welcomed":true,"look":{"filter":"warm-evening","strength":85,
+            "tweaks":{"contrast":12}},"favourites":["soft-fade"],"basic":false,"skip":["screen"],
+            "auto":{"on":true,"sdr":{"look":{"filter":"cool-night","strength":40,"tweaks":{}},
+            "brightness":60,"contrast":null},"hdr":{"look":{"filter":"fresh-day","strength":50,
+            "tweaks":{}},"brightness":null,"contrast":null}},"hdr_off_at_shutdown":true,
+            "anchor":"Film","method":"Automatic","hotkeys":{"filter":"Ctrl+Alt+F",
+            "next":"Ctrl+Alt+M","panic":"Ctrl+Alt+Shift+Backspace"},"pause_for":["game.exe"]}"#;
+        let s = serde_json::from_str::<Settings>(text).unwrap().limited();
+        assert_eq!(
+            (s.look.filter.as_str(), s.look.strength),
+            ("warm-evening", 85)
+        );
+        assert_eq!(s.look.tweaks.contrast, 12);
+        assert_eq!(s.skip.len() + s.favourites.len() + s.pause_for.len(), 3);
+        assert!(s.auto.on && s.auto.sdr.look.filter == "cool-night");
+        assert_eq!(s.hotkeys.next, "Ctrl+Alt+M");
+        assert_eq!(s.hotkeys.profile, Hotkeys::default().profile);
+        assert!(s.profiles.is_empty() && s.start_profile.is_none());
+    }
+
+    #[test]
+    fn a_monitor_can_have_its_own_look() {
+        let mut s = Settings::default();
+        let monitor = Monitor {
+            key: "k".into(),
+            display: "d".into(),
+            ..Default::default()
+        };
+        s.own.insert(
+            "k".into(),
+            Look {
+                strength: 5,
+                ..Default::default()
+            },
+        );
+        assert_eq!(s.look_on(Some(&monitor)).strength, 5);
+        assert_eq!(s.look_on(None).strength, 70);
+        assert_eq!(s.setup(&[monitor], false).look("d", true).strength, 5);
+        assert_eq!(s.setup(&[], false).look("d", true).strength, 70);
     }
 
     #[test]

@@ -21,16 +21,20 @@ New-Item -ItemType Directory -Force $temp | Out-Null
 $env:SCREENLUT_HOME = $temp
 
 $shots = @(
-    @("home", "home", ""), @("filters", "filters", ""), @("monitors", "monitors", ""),
-    @("auto", "auto", "SCREENLUT_DEMO_AUTO"), @("hotkeys", "hotkeys", ""), @("check", "check", ""),
-    @("app", "app", ""), @("light", "filters", "SCREENLUT_DEMO_LIGHT"), @("welcome", "home", "SCREENLUT_DEMO_WELCOME")
+    @("filters", "filters", ""), @("wheels", "filters", "SCREENLUT_DEMO_PART=wheels"),
+    @("light-and-colour", "filters", "SCREENLUT_DEMO_PART=light"),
+    @("single-colours", "filters", "SCREENLUT_DEMO_PART=single"),
+    @("monitors", "monitors", ""), @("auto", "auto", "SCREENLUT_DEMO_AUTO=1"),
+    @("all", "all", "SCREENLUT_DEMO_AUTO=1"), @("hotkeys", "hotkeys", ""), @("check", "check", ""),
+    @("app", "app", ""), @("light", "filters", "SCREENLUT_DEMO_LIGHT=1"),
+    @("welcome", "filters", "SCREENLUT_DEMO_WELCOME=1")
 )
 foreach ($shot in $shots) {
     $name, $page, $switch = $shot
     if ($Only -and $Only -ne $name) { continue }
-    if ($switch) { Set-Item "env:$switch" "1" }
+    if ($switch) { $variable, $value = $switch -split "="; Set-Item "env:$variable" $value }
     $p = Start-Process $Exe "--demo --page $page" -PassThru
-    if ($switch) { Remove-Item "env:$switch" }
+    if ($switch) { Remove-Item "env:$variable" }
     # The first window of a program can be a helper without a size
     $r = New-Object Win+Rect
     for ($i = 0; $i -lt 200 -and $r.R -lt 400; $i++) {

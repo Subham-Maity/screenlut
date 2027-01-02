@@ -39,12 +39,6 @@
                 <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
                 <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
             </Component>
-            <?ifdef Pack ?>
-            <Component Id="FilterPack" Guid="5D0E1A37-52C9-4A0B-9F2E-7C1A64D2B8E6" Win64="yes">
-                <File Id="FilterPackFile" Name="filters.slpack" Source="$(var.Pack)" />
-                <RegistryValue Root="HKCU" Key="Software\ScreenLUT" Name="filters" Type="integer" Value="1" KeyPath="yes" />
-            </Component>
-            <?endif ?>
             <Component Id="Shortcuts" Guid="E7A2D9F0-14BC-4B5A-A6C3-3B9F5D7E2081" Win64="yes">
                 <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="ScreenLUT"
                           Target="[INSTALLFOLDER]ScreenLUT.exe" WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" />
@@ -56,9 +50,6 @@
 
         <Feature Id="Main" Title="ScreenLUT" Level="1">
             <ComponentRef Id="Program" />
-            <?ifdef Pack ?>
-            <ComponentRef Id="FilterPack" />
-            <?endif ?>
             <ComponentRef Id="Shortcuts" />
         </Feature>
 

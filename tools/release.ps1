@@ -1,6 +1,6 @@
 # Builds the program and the installer into dist\.
 #   powershell -ExecutionPolicy Bypass -File tools\release.ps1
-#   ... -Pack <filters.slpack>   adds the built-in filters of the author, which are not in this repository
+#   ... -Pack <file>             adds the built-in filters of the author, which are not in this repository
 #   ... -Trial                   only tries the build, without the check for private names. Never publish these files.
 param([string]$Pack = "", [switch]$Trial)
 $ErrorActionPreference = "Stop"
@@ -24,6 +24,7 @@ $env:CARGO_ENCODED_RUSTFLAGS = @(
     "--remap-path-prefix=$rustup=rustup",
     "-Ctarget-feature=+crt-static"
 ) -join [char]0x1f
+$env:SCREENLUT_PACK = if ($Pack) { (Resolve-Path $Pack).Path } else { "" }
 cargo build --release --locked
 Assert-Done "The build"
 Copy-Item target\release\screenlut.exe "$dist\ScreenLUT-windows-x64.exe"
@@ -35,7 +36,6 @@ if (!(Test-Path "$wix\candle.exe")) { throw "WiX Toolset 3.14 was not found" }
 $work = "target\installer"
 New-Item -ItemType Directory -Force $work | Out-Null
 $options = @("-dVersion=$version", "-dSourceExe=target\release\screenlut.exe")
-if ($Pack) { $options += "-dPack=$((Resolve-Path $Pack).Path)" }
 & "$wix\candle.exe" -nologo -arch x64 @options -ext WixUtilExtension -out "$work\main.wixobj" wix\main.wxs
 Assert-Done "WiX candle"
 # ICE91 only reminds that a per-user installer is for one user

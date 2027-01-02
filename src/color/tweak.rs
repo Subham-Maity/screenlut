@@ -1,6 +1,8 @@
 //! The user's own changes on top of a filter. They are kept as numbers and never baked into a file.
 
 use super::lut::Lut3d;
+use super::six::Six;
+use super::wheels::Wheels;
 use super::{ops, Rgb};
 use serde::{Deserialize, Serialize};
 
@@ -40,6 +42,11 @@ pub struct Tweaks {
     pub vignette: i32,
     #[serde(skip_serializing_if = "zero")]
     pub grain: i32,
+    #[serde(skip_serializing_if = "Wheels::is_default")]
+    pub wheels: Wheels,
+    /// One colour at a time
+    #[serde(skip_serializing_if = "Six::is_default")]
+    pub six: Six,
 }
 
 fn zero(v: &i32) -> bool {
@@ -47,8 +54,8 @@ fn zero(v: &i32) -> bool {
 }
 
 impl Tweaks {
-    pub fn all_mut(&mut self) -> [&mut i32; 16] {
-        [
+    pub fn all_mut(&mut self) -> Vec<&mut i32> {
+        let mut all = vec![
             &mut self.brightness,
             &mut self.contrast,
             &mut self.gamma,
@@ -65,7 +72,14 @@ impl Tweaks {
             &mut self.clarity,
             &mut self.vignette,
             &mut self.grain,
-        ]
+        ];
+        for wheel in self.wheels.each_mut() {
+            all.extend([&mut wheel.x, &mut wheel.y, &mut wheel.light]);
+        }
+        for one in &mut self.six.0 {
+            all.extend([&mut one.shade, &mut one.strength, &mut one.light]);
+        }
+        all
     }
 
     /// Values from a file can be anything.
@@ -93,26 +107,20 @@ impl Tweaks {
         c = ops::tones(c, part(self.shadows), part(self.highlights));
         c = ops::contrast(c, part(self.contrast) * 0.9, 0.45);
         c = ops::levels(c, part(self.blacks), part(self.whites));
-        ops::clamp(ops::saturation(c, 1.0 + part(self.saturation)))
+        c = self.wheels.apply(c);
+        c = ops::saturation(c, 1.0 + part(self.saturation));
+        ops::clamp(self.six.apply(ops::clamp(c)))
     }
 
     /// True when a changed table is needed.
     pub fn changes_colour(&self) -> bool {
-        [
-            self.brightness,
-            self.contrast,
-            self.gamma,
-            self.highlights,
-            self.shadows,
-            self.whites,
-            self.blacks,
-            self.red,
-            self.green,
-            self.blue,
-            self.saturation,
-            self.warmth,
-            self.tint,
-        ] != [0; 13]
+        let only_colour = Self {
+            clarity: 0,
+            vignette: 0,
+            grain: 0,
+            ..*self
+        };
+        only_colour != Self::default()
     }
 
     pub fn on(&self, lut: &Lut3d) -> Lut3d {
@@ -200,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_grey_ramp_always_rises() {
-        for which in 0..16 {
+        for which in 0..Tweaks::default().all_mut().len() {
             for v in [-100, 100] {
                 let mut t = Tweaks::default();
                 *t.all_mut()[which] = v;

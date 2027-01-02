@@ -117,6 +117,26 @@ impl Manager {
         }
     }
 
+    /// Gives a monitor the values of a profile.
+    pub fn apply(&mut self, key: &str, values: Vec<(Feature, i32)>) {
+        let monitor = self.monitors.iter_mut().find(|m| m.key == key);
+        let (Some(line), Some(monitor)) = (self.lines.get(key), monitor) else {
+            return;
+        };
+        if values.is_empty() || matches!(monitor.link, Link::Avoided | Link::None) {
+            return;
+        }
+        for (feature, value) in &values {
+            if let Some(control) = monitor.controls.get_mut(feature) {
+                control.value = *value;
+            }
+        }
+        if monitor.link == Link::NotAsked {
+            monitor.link = Link::Reading;
+        }
+        let _ = line.jobs.send(Job::Apply(values));
+    }
+
     /// Puts the original values back, on one monitor or on all.
     pub fn restore(&mut self, key: Option<&str>) {
         for (name, line) in &self.lines {

@@ -97,6 +97,17 @@ impl Group {
         }
     }
 
+    pub fn about(self) -> &'static str {
+        match self {
+            Group::Picture => "Light and contrast of the screen",
+            Group::Colour => "Colour of white, and of everything else with it",
+            Group::BlackLevel => "How much red, green and blue light is left in black",
+            Group::SixSaturation => "How strong one colour is on this screen",
+            Group::SixHue => "Which shade one colour has on this screen",
+            Group::Screen => "Things that are not about colour",
+        }
+    }
+
     /// Long lists of fine settings stay closed until somebody wants them.
     pub fn is_fine(self) -> bool {
         matches!(
@@ -237,11 +248,35 @@ pub const FACTS: &[Fact] = {
         ),
         Fact {
             values: Values::Choice(MODES),
-            ..standard(StandardMode, 0xDC, Picture, "Picture mode", "")
+            ..standard(
+                StandardMode,
+                0xDC,
+                Picture,
+                "Picture mode",
+                "A ready setup of the maker. It can change the settings below.",
+            )
         },
-        standard(Brightness, 0x10, Picture, "Brightness", ""),
-        standard(Contrast, 0x12, Picture, "Contrast", ""),
-        standard(Backlight, 0x6B, Picture, "Backlight", ""),
+        standard(
+            Brightness,
+            0x10,
+            Picture,
+            "Brightness",
+            "How much light the screen gives. Less is easier on the eyes at night.",
+        ),
+        standard(
+            Contrast,
+            0x12,
+            Picture,
+            "Contrast",
+            "Distance between dark and bright. Too much hides details in white.",
+        ),
+        standard(
+            Backlight,
+            0x6B,
+            Picture,
+            "Backlight",
+            "The lamp behind the picture.",
+        ),
         Fact {
             values: Values::Gamma,
             ..standard(
@@ -260,10 +295,22 @@ pub const FACTS: &[Fact] = {
             "Black boost",
             "Makes dark scenes easier to see.",
         ),
-        standard(Sharpness, 0x87, Picture, "Sharpness", ""),
+        standard(
+            Sharpness,
+            0x87,
+            Picture,
+            "Sharpness",
+            "Harder edges. Too much makes bright lines around them.",
+        ),
         Fact {
             values: Values::Choice(PRESETS),
-            ..standard(Preset, 0x14, Colour, "Colour preset", "")
+            ..standard(
+                Preset,
+                0x14,
+                Colour,
+                "Colour preset",
+                "Fewer kelvin are warmer, more are bluer.",
+            )
         },
         acer(
             Temperature,
@@ -271,7 +318,7 @@ pub const FACTS: &[Fact] = {
             Values::Choice(ACER_TEMPERATURES),
             Colour,
             "Colour temperature",
-            "Red, green and blue only work with User.",
+            "Warm is yellowish, cool is bluish. Red, green and blue only work with User.",
         ),
         acer(
             BlueLight,
@@ -279,13 +326,31 @@ pub const FACTS: &[Fact] = {
             Values::Choice(ACER_BLUE),
             Colour,
             "Low blue light",
-            "",
+            "Less blue for the evening. It also changes brightness and temperature.",
         ),
-        standard(Red, 0x16, Colour, "Red", ""),
-        standard(Green, 0x18, Colour, "Green", ""),
-        standard(Blue, 0x1A, Colour, "Blue", ""),
-        standard(Saturation, 0x8A, Colour, "Saturation", ""),
-        standard(Hue, 0x90, Colour, "Hue", ""),
+        standard(Red, 0x16, Colour, "Red", "Red light of the whole screen"),
+        standard(
+            Green,
+            0x18,
+            Colour,
+            "Green",
+            "Green light of the whole screen",
+        ),
+        standard(Blue, 0x1A, Colour, "Blue", "Blue light of the whole screen"),
+        standard(
+            Saturation,
+            0x8A,
+            Colour,
+            "Saturation",
+            "How strong all colours are.",
+        ),
+        standard(
+            Hue,
+            0x90,
+            Colour,
+            "Hue",
+            "Moves all colours to other shades.",
+        ),
         acer(
             Overdrive,
             bank(0xE0, 4),
@@ -302,7 +367,13 @@ pub const FACTS: &[Fact] = {
             "Show the refresh rate",
             "The monitor writes the number in a corner.",
         ),
-        standard(Volume, 0x62, Screen, "Volume of the monitor", ""),
+        standard(
+            Volume,
+            0x62,
+            Screen,
+            "Volume of the monitor",
+            "For its own speakers. Not saved in profiles.",
+        ),
         standard(BlackRed, 0x6C, BlackLevel, "Red", ""),
         standard(BlackGreen, 0x6E, BlackLevel, "Green", ""),
         standard(BlackBlue, 0x70, BlackLevel, "Blue", ""),

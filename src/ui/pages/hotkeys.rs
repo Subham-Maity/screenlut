@@ -6,12 +6,17 @@ use crate::ui::parts::*;
 use crate::ui::view::View;
 use eframe::egui::{Event, Key, Ui};
 
-const ROWS: [(Action, &str, &str); 3] = [
+const ROWS: [(Action, &str, &str); 4] = [
     (Action::Filter, "Filter on and off", ""),
     (
         Action::Next,
         "Next filter",
         "Goes through your favourites, or through all filters when you have none.",
+    ),
+    (
+        Action::Profile,
+        "Next profile",
+        "Changes the filter, the monitors and auto mode together.",
     ),
     (
         Action::Panic,

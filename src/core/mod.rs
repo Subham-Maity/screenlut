@@ -23,7 +23,14 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("ScreenLUT.Core");
+/// The names of our window and of the mark that a copy is running. A debug build with a settings
+/// folder of its own runs next to the installed program.
+fn names() -> (PCWSTR, PCWSTR) {
+    if cfg!(debug_assertions) && std::env::var_os("SCREENLUT_HOME").is_some() {
+        return (w!("ScreenLUT.Core.Test"), w!("Local\\ScreenLUT.Core.Test"));
+    }
+    (w!("ScreenLUT.Core"), w!("Local\\ScreenLUT.Core"))
+}
 
 /// Messages to our own window
 const WAKE: u32 = WM_APP + 1;
@@ -106,7 +113,7 @@ unsafe extern "system" fn answer(window: HWND, message: u32, w: WPARAM, l: LPARA
 /// Another copy is already running: it opens its window and this one ends.
 fn hand_over(tray_only: bool) -> bool {
     unsafe {
-        let Ok(mutex) = CreateMutexW(None, true, w!("Local\\ScreenLUT.Core")) else {
+        let Ok(mutex) = CreateMutexW(None, true, names().1) else {
             return false;
         };
         if GetLastError() != ERROR_ALREADY_EXISTS {
@@ -114,7 +121,7 @@ fn hand_over(tray_only: bool) -> bool {
             let _ = mutex;
             return false;
         }
-        if let (Ok(window), false) = (FindWindowW(CLASS, None), tray_only) {
+        if let (Ok(window), false) = (FindWindowW(names().0, None), tray_only) {
             let mut id = 0;
             GetWindowThreadProcessId(window, Some(&mut id));
             let _ = AllowSetForegroundWindow(id);
@@ -126,7 +133,7 @@ fn hand_over(tray_only: bool) -> bool {
 
 /// For the uninstaller: everything back to how it was, then the end.
 pub fn goodbye() -> i32 {
-    let Ok(window) = (unsafe { FindWindowW(CLASS, None) }) else {
+    let Ok(window) = (unsafe { FindWindowW(names().0, None) }) else {
         return start(Start::Goodbye);
     };
     unsafe {
@@ -168,7 +175,7 @@ fn start(how: Start) -> i32 {
         let class = WNDCLASSW {
             lpfnWndProc: Some(answer),
             hInstance: instance.into(),
-            lpszClassName: CLASS,
+            lpszClassName: names().0,
             ..Default::default()
         };
         RegisterClassW(&class);
@@ -176,7 +183,7 @@ fn start(how: Start) -> i32 {
         // reach message-only windows
         CreateWindowExW(
             WS_EX_TOOLWINDOW,
-            CLASS,
+            names().0,
             w!("ScreenLUT"),
             WS_POPUP,
             0,

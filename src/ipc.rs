@@ -4,6 +4,7 @@
 use crate::presets::Look;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Write};
 
 /// What counts as white when a filter made for SDR works on an HDR picture.
@@ -30,6 +31,8 @@ pub enum Method {
 pub struct Setup {
     pub sdr: Look,
     pub hdr: Look,
+    /// Displays with a look of their own
+    pub own: BTreeMap<String, Look>,
     /// Display names such as `\\.\DISPLAY1` that stay as they are
     pub skip: Vec<String>,
     pub anchor: Anchor,
@@ -38,6 +41,13 @@ pub struct Setup {
     pub split: bool,
     /// One colour matrix instead of the full filter
     pub basic: bool,
+}
+
+impl Setup {
+    pub fn look(&self, display: &str, hdr: bool) -> &Look {
+        let shared = if hdr { &self.hdr } else { &self.sdr };
+        self.own.get(display).unwrap_or(shared)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

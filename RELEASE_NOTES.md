@@ -1,32 +1,27 @@
-The first release. ScreenLUT puts a cinema look over your whole screen while you watch a film, and controls your monitor and HDR from the same window.
+Everything is on one page now, you can save whole setups as profiles, and 32 new filters are included.
 
-## What is in it
+## What is new
 
-**Filters**
-- Eight starter filters, changed with one click, on all screens at once
-- Strength and 16 more sliders: brightness, contrast, gamma, highlights, shadows, white and black level, saturation, warmth, tint, red, green, blue, clarity, dark corners and film grain
-- Your own presets, with export and import, and import of `.cube` LUTs
-- A live comparison of before and after
-- A lighter "basic look" for PCs that can't run the full filter
+**One page with tabs**
+- Filter, Monitors and Auto mode are tabs of one page, and **All in one** shows the three side by side
+- Notes on every tab and every setting say what it changes
 
-**Monitors**
-- Brightness, contrast, gamma, sharpness, backlight, colour presets, red, green, blue, saturation and hue
-- Black level of each colour, strength and shade of six colours, and volume
-- On Acer monitors also black boost, low blue light, Over Drive, colour temperature, picture modes and the refresh rate display
-- HDR switch and SDR brightness
-- The app shows only what your monitor supports
+**Profiles**
+- Save the filter, the settings of each monitor and auto mode under one name, for example for a film
+- Choose a default profile that ScreenLUT starts with
+- Change between profiles in the list, in the tray menu, or with `Ctrl+Alt+P`
+- Give each monitor its own look, or filter only one of them
 
-**Everyday use**
-- Auto mode: one look and one set of monitor values for SDR, another one for HDR
-- Tray icon, global hotkeys, start with Windows, dark and light theme
-- A list of programs that pause the filter
-- Optional: HDR off when the PC shuts down
+**32 new filters**
+- Developer Subham's favourites: "Subham's Fav 1" to "Subham's Fav 32"
+- Use them, change them, and save your version in a profile. The originals can't be exported
 
-**Safety**
-- `Ctrl+Alt+Shift+Backspace` removes the filter and puts your monitor settings back, even if the filter hangs
-- A filter that stops responding is removed by itself
-- Old monitor values are saved before the first change, and offered again after a crash
-- No admin rights, no drivers, no injection, no telemetry
+**Colour grading**
+- Colour wheels for shadows, midtones, highlights and the whole picture
+- Shade, strength and light of six single colours
+- A live preview of before and after: on a sample, on your own picture, or on what a monitor shows right now
+
+Your settings and filters from 0.1.0 stay. To update, choose **Exit** in the tray menu of ScreenLUT, then run the new installer.
 
 ## Download
 

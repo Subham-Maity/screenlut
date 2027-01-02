@@ -51,19 +51,11 @@ pub fn pixel(x: f32, y: f32) -> Rgb {
     blend(c, skin, inside(face, 0.06))
 }
 
-/// Rows from the top. Left of `split` (0 to 1) is the plain scene, the rest has the filter.
-pub fn paint(width: usize, height: usize, split: f32, filter: impl Fn(Rgb) -> Rgb) -> Vec<[u8; 3]> {
-    let mut out = Vec::with_capacity(width * height);
-    for row in 0..height {
-        for col in 0..width {
-            let (x, y) = (
-                (col as f32 + 0.5) / width as f32,
-                (row as f32 + 0.5) / height as f32,
-            );
-            let plain = pixel(x, y);
-            let c = if x < split { plain } else { filter(plain) };
-            out.push(c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
-        }
-    }
-    out
+/// The whole picture in rows from the top.
+pub fn paint(width: usize, height: usize) -> Vec<[u8; 3]> {
+    let at = |i: usize, size: usize| (i as f32 + 0.5) / size as f32;
+    (0..width * height)
+        .map(|i| pixel(at(i % width, width), at(i / width, height)))
+        .map(|c| c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8))
+        .collect()
 }

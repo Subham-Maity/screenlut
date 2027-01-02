@@ -13,6 +13,7 @@ Once that is set, a missing file is an error, never a silent pass.
 
 import gzip
 import io
+import json
 import os
 import re
 import struct
@@ -182,7 +183,7 @@ def release_texts(data):
 
 def without_noise(data):
     """The file without the places that hold short words by chance: machine code and address tables,
-    compressed cabinets, and the table of font languages ("CPP bzk") in the library that draws text."""
+    compressed cabinets, the tables of filters, and the table of font languages ("CPP bzk") in the library that draws text."""
     clean = bytearray(re.sub(rb"(?<=\0)[A-Z]{3} [a-z]{2,3}(?=\0)", lambda m: bytes(len(m[0])), data))
     pe = struct.unpack_from("<I", data, 60)[0] if data[:2] == b"MZ" and len(data) > 64 else 0
     if pe and data[pe : pe + 4] == b"PE\0\0":
@@ -196,7 +197,22 @@ def without_noise(data):
         size = struct.unpack_from("<I", data, found.start() + 8)[0]
         part = slice(found.start(), found.start() + size)
         clean[part] = bytes(len(clean[part]))
+    for start, end in filter_tables(data):
+        clean[start:end] = bytes(end - start)
     return bytes(clean)
+
+
+def filter_tables(data):
+    """Where the numbers of built-in filters are. Their list of names and texts is not left out."""
+    magic = b"SLPACK1\n"
+    for found in re.finditer(re.escape(magic), data):
+        start = found.end() + 4
+        size = int.from_bytes(data[found.end() : start], "little")
+        try:
+            count = len(json.loads(data[start : start + size]))
+        except (ValueError, TypeError):
+            continue
+        yield start + size, min(len(data), start + size + count * 33**3 * 6)
 
 
 def check_release(paths):

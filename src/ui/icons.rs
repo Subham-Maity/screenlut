@@ -4,7 +4,8 @@ use eframe::egui;
 
 #[derive(Clone, Copy)]
 pub enum UiIcon {
-    Home,
+    Plus,
+    Columns,
     Film,
     Monitor,
     Wand,
@@ -28,13 +29,19 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, color: egui::Color3
     let st = egui::Stroke::new(1.5, color);
 
     match icon {
-        UiIcon::Home => {
-            let pts = [p(0.10, 0.50), p(0.50, 0.14), p(0.90, 0.50)];
-            painter.line_segment([pts[0], pts[1]], st);
-            painter.line_segment([pts[1], pts[2]], st);
-            painter.line_segment([p(0.22, 0.42), p(0.22, 0.86)], st);
-            painter.line_segment([p(0.78, 0.42), p(0.78, 0.86)], st);
-            painter.line_segment([p(0.22, 0.86), p(0.78, 0.86)], st);
+        UiIcon::Plus => {
+            painter.line_segment([p(0.50, 0.18), p(0.50, 0.82)], st);
+            painter.line_segment([p(0.18, 0.50), p(0.82, 0.50)], st);
+        }
+        UiIcon::Columns => {
+            painter.rect_stroke(
+                egui::Rect::from_min_max(p(0.08, 0.16), p(0.92, 0.84)),
+                2.0,
+                st,
+                egui::StrokeKind::Inside,
+            );
+            painter.line_segment([p(0.36, 0.16), p(0.36, 0.84)], st);
+            painter.line_segment([p(0.64, 0.16), p(0.64, 0.84)], st);
         }
         UiIcon::Film => {
             painter.rect_stroke(

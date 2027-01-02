@@ -41,6 +41,10 @@ One setting can move others. Low blue light, for example, also changes the colou
 
 `live_changes_go_in_and_come_back` in `src/display/ddc.rs` tries this on the connected monitors. It is not part of the normal tests, because it writes to them.
 
+## Profiles
+
+A profile holds the look, the looks of single monitors, auto mode and the monitor values. It is a copy, so changes in the window stay apart until they are saved. Values that were saved in SDR are not written in HDR, and the other way round, because many monitors keep two sets. HDR itself and the volume are never part of a profile.
+
 ## Folders
 
 | Folder | What is in it |
@@ -48,7 +52,8 @@ One setting can move others. Low blue light, for example, also changes the colou
 | `src/core` | Tray, hotkeys, watchdog, auto mode |
 | `src/filter` | Capture, shaders, overlay, protected video, timing |
 | `src/display` | HDR, DDC/CI, laptop screen, restore |
-| `src/color` | Tables, filter recipes, changes, previews |
+| `src/color` | Tables, filter recipes, changes, colour wheels, previews |
+| `src/profile.rs` | Profiles: filter, monitors and auto mode together |
 | `src/presets` | Starter filters, own presets, import and export |
 | `src/ui` | The window |
 | `src/shaders` | HLSL |
@@ -67,4 +72,4 @@ cargo test
 
 ## Filters that are not in this repository
 
-A release can contain `filters.slpack`, a file with filters of the author, next to the program. Without it the app works the same and shows only the starter filters and your own presets. The app has no button to export them, but the file is not a safe: somebody with the right knowledge can read it or copy the look from the screen.
+The releases contain filters of the author. They are added when the program is built: `SCREENLUT_PACK` names a file with them, and `build.rs` puts it into the program. Without it the app works the same and shows only the starter filters and your own. The app has no button to export them, but that is not a safe: somebody with the right knowledge can read them or copy the look from the screen.
