@@ -31,12 +31,23 @@ fn show(dialog: &IFileDialog, kinds: &[(&str, &str)], title: &str) -> Result<Pat
 
 /// `None` when the user changed their mind.
 pub fn open() -> Option<PathBuf> {
+    pick(
+        &[("Filters and tables", "*.screenlut;*.cube")],
+        "Import a filter",
+    )
+}
+
+pub fn open_picture() -> Option<PathBuf> {
+    let kinds = [("Pictures", "*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.webp")];
+    pick(&kinds, "Pick a picture for the preview")
+}
+
+fn pick(kinds: &[(&str, &str)], title: &str) -> Option<PathBuf> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let dialog: IFileOpenDialog =
             CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let kinds = [("Presets and tables", "*.screenlut;*.cube")];
-        show(&dialog.into(), &kinds, "Import a preset").ok()
+        show(&dialog.into(), kinds, title).ok()
     }
 }
 
@@ -55,8 +66,8 @@ pub fn save(name: &str) -> Option<PathBuf> {
             .ok()?;
         show(
             &dialog.into(),
-            &[("ScreenLUT preset", "*.screenlut")],
-            "Export the preset",
+            &[("ScreenLUT filter", "*.screenlut")],
+            "Export the filter",
         )
         .ok()
     }

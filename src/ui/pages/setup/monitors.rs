@@ -7,29 +7,41 @@ use crate::ui::parts::*;
 use crate::ui::theme::pal;
 use crate::ui::view::View;
 use eframe::egui::{self, ComboBox, RichText, Ui};
+use std::cell::RefCell;
 
 const GAMMAS: [i32; 5] = [180, 200, 220, 240, 260];
 
-pub fn page(ui: &mut Ui, v: &mut View) {
-    title_row(
+pub fn tab(ui: &mut Ui, v: &mut View) {
+    note(
         ui,
-        "Monitors",
-        "Old values are saved before the first change.",
-        |ui| {
-            if button(ui, "Read again", Kind::Normal).clicked() {
-                v.send(FromUi::ReadControls { again: true });
-            }
-        },
+        "These are the settings from the menu of your screen, without its buttons. They change the screen itself and work without a filter too. Your old values are saved before the first change, and Reset everything brings them back.",
     );
     if v.snap.monitors.is_empty() {
         hint(ui, "Windows gives no monitors at the moment.");
     }
-    for m in v.snap.monitors.clone() {
-        card(ui, |ui| ui.push_id(&m.key, |ui| monitor(ui, v, &m)));
+    let monitors = v.snap.monitors.clone();
+    {
+        let v = RefCell::new(&mut *v);
+        let cells = monitors.iter().map(|m| {
+            let v = &v;
+            Box::new(move |ui: &mut Ui| {
+                card(ui, |ui| {
+                    ui.push_id(&m.key, |ui| monitor(ui, &mut v.borrow_mut(), m, false))
+                });
+            }) as Cell
+        });
+        grid(ui, 400.0, cells.collect());
+    }
+    if button(ui, "Read the monitors again", Kind::Normal)
+        .on_hover_text("After you changed something with the buttons of the screen")
+        .clicked()
+    {
+        v.send(FromUi::ReadControls { again: true });
     }
 }
 
-fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
+/// `brief` shows only the settings people use most.
+pub fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor, brief: bool) {
     let t = pal(ui);
     let set = |feature, value| FromUi::Set {
         monitor: m.key.clone(),
@@ -40,21 +52,32 @@ fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
         draw_icon_inline(ui, 15.0, t.accent, UiIcon::Monitor);
         card_title(ui, &m.name);
         let main = if m.primary { ", main monitor" } else { "" };
-        ui.label(
-            RichText::new(format!(
-                "{} x {}, {:.0} Hz{main}",
-                m.width, m.height, m.refresh
-            ))
-            .size(12.5)
-            .color(t.mute),
-        );
+        let about = format!("{} x {}, {:.0} Hz{main}", m.width, m.height, m.refresh);
+        ui.add(egui::Label::new(RichText::new(about).size(12.5).color(t.mute)).truncate());
     });
+    let mut included = !v.settings.leave.contains(&m.key);
+    if toggle_setting(
+        ui,
+        "Part of the profile",
+        if included {
+            "Profiles and auto mode may change this screen."
+        } else {
+            "Profiles and auto mode leave this screen as it is."
+        },
+        &mut included,
+    ) {
+        v.settings.leave.retain(|k| *k != m.key);
+        if !included {
+            v.settings.leave.push(m.key.clone());
+        }
+    }
+    line(ui);
     if m.hdr_supported {
         let mut hdr = m.hdr;
         if toggle_setting(
             ui,
             "HDR",
-            "The screen goes dark for a moment while it changes.",
+            "Brighter lights in HDR films. The screen goes dark for a moment. Profiles never switch this.",
             &mut hdr,
         ) {
             v.send(set(Feature::Hdr, hdr as i32));
@@ -94,11 +117,11 @@ fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
                 }
             },
         ),
-        Link::Ready => controls(ui, v, m),
+        Link::Ready => controls(ui, v, m, brief),
     }
-    if m.changed {
+    if m.changed && !brief {
         line(ui);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if button(ui, "Restore this monitor", Kind::Normal).clicked() {
                 v.send(FromUi::Restore(Some(m.key.clone())));
             }
@@ -115,24 +138,28 @@ fn monitor(ui: &mut Ui, v: &mut View, m: &Monitor) {
     }
 }
 
-fn controls(ui: &mut Ui, v: &mut View, m: &Monitor) {
+fn controls(ui: &mut Ui, v: &mut View, m: &Monitor, brief: bool) {
     for group in Group::ALL {
         let facts: Vec<&Fact> = FACTS
             .iter()
             .filter(|f| f.group == group && m.controls.contains_key(&f.feature))
             .collect();
-        if facts.is_empty() {
+        if facts.is_empty() || (brief && group != Group::Picture) {
             continue;
         }
         if group.is_fine() {
             egui::CollapsingHeader::new(heavy(group.title(), 13.5))
                 .id_salt(group.title())
                 .show(ui, |ui| {
+                    hint(ui, group.about());
                     facts.iter().for_each(|f| control(ui, v, m, f));
                 });
         } else {
             ui.add_space(6.0);
             ui.label(heavy(group.title(), 13.5).color(pal(ui).accent));
+            if !brief {
+                hint(ui, group.about());
+            }
             facts.iter().for_each(|f| control(ui, v, m, f));
         }
     }
@@ -203,7 +230,7 @@ fn input(ui: &mut Ui, fact: &Fact, control: Control) -> Option<i32> {
 
 fn pick(ui: &mut Ui, id: &str, now: &str, list: impl FnOnce(&mut Ui)) {
     ComboBox::from_id_salt(id)
-        .width(180.0)
+        .width(ui.available_width().min(180.0))
         .selected_text(now)
         .show_ui(ui, list);
 }

@@ -138,9 +138,14 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, what: &str) -> Response {
 
 /// One setting: what it is on the left, the control on the right, both on the same middle line.
 pub fn setting(ui: &mut Ui, title: &str, about: &str, control: impl FnOnce(&mut Ui)) {
+    let right = (ui.available_width() * 0.45).clamp(60.0, 330.0);
+    row(ui, title, about, right, control);
+}
+
+/// `right` is the room for the control.
+fn row(ui: &mut Ui, title: &str, about: &str, right: f32, control: impl FnOnce(&mut Ui)) {
     let t = pal(ui);
     let width = ui.available_width();
-    let right = (width * 0.45).clamp(60.0, 330.0);
     let left = width - right - 12.0;
     let tall = |text: &str, size: f32| {
         ui.painter()
@@ -178,7 +183,7 @@ pub fn setting(ui: &mut Ui, title: &str, about: &str, control: impl FnOnce(&mut 
 
 pub fn toggle_setting(ui: &mut Ui, title: &str, about: &str, on: &mut bool) -> bool {
     let mut changed = false;
-    setting(ui, title, about, |ui| {
+    row(ui, title, about, 44.0, |ui| {
         changed = toggle(ui, on, title).changed()
     });
     changed
@@ -263,8 +268,117 @@ pub fn slider(
     range: std::ops::RangeInclusive<i32>,
     unit: &str,
 ) -> bool {
-    ui.add(egui::Slider::new(value, range).suffix(unit))
-        .changed()
+    // The box with the number needs its own room next to the track
+    let room = ui.available_width() - if unit.len() > 2 { 90.0 } else { 66.0 };
+    let most = ui.spacing().slider_width;
+    ui.spacing_mut().slider_width = room.clamp(40.0, most);
+    let changed = ui
+        .add(egui::Slider::new(value, range).suffix(unit))
+        .changed();
+    ui.spacing_mut().slider_width = most;
+    changed
+}
+
+/// A slider with its name on the left and what it does below. Double-clicking the name sets it
+/// back to 0.
+pub fn dial(ui: &mut Ui, name: &str, about: &str, value: &mut i32, low: i32) {
+    let t = pal(ui);
+    ui.horizontal(|ui| {
+        let (rect, label) = ui.allocate_exact_size(vec2(98.0, 26.0), Sense::click());
+        let color = if *value != 0 && low < 0 {
+            t.accent
+        } else {
+            t.text
+        };
+        ui.painter().text(
+            rect.left_center(),
+            egui::Align2::LEFT_CENTER,
+            name,
+            FontId::proportional(13.5),
+            color,
+        );
+        if low < 0 {
+            if label.double_clicked() {
+                *value = 0;
+            }
+            label.on_hover_text("Double-click to set it back to 0");
+        }
+        ui.spacing_mut().slider_width = 400.0;
+        slider(ui, value, low..=100, if low < 0 { "" } else { "%" });
+    });
+    if !about.is_empty() {
+        ui.add_space(-4.0);
+        ui.label(RichText::new(about).size(11.5).color(t.mute));
+        ui.add_space(4.0);
+    }
+}
+
+/// What a part of the window is for, in plain words.
+pub fn note(ui: &mut Ui, text: &str) {
+    let t = pal(ui);
+    Frame::new()
+        .fill(t.raised)
+        .corner_radius(10.0)
+        .inner_margin(Margin::symmetric(14, 9))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                draw_icon_inline(ui, 17.0, t.accent, UiIcon::Info);
+                ui.add(egui::Label::new(RichText::new(text).size(13.0).color(t.soft)).wrap());
+            });
+        });
+    ui.add_space(8.0);
+}
+
+/// One tab of a row of equal tabs, with a few words about what is in it.
+pub fn tab(ui: &mut Ui, icon: UiIcon, title: &str, about: &str, selected: bool) -> Response {
+    let t = pal(ui);
+    let size = vec2(ui.available_width(), 52.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let fill = match (selected, resp.hovered()) {
+        (true, _) => t.accent_deep,
+        (_, true) => t.hover,
+        _ => t.panel,
+    };
+    let strong = selected || resp.has_focus();
+    let edge = Stroke::new(1.0, if strong { t.accent } else { t.line });
+    ui.painter()
+        .rect(rect, 10.0, fill, edge, StrokeKind::Inside);
+    let color = if selected { t.accent } else { t.soft };
+    let at = egui::pos2(rect.left() + 21.0, rect.top() + 17.0);
+    paint_icon(
+        ui.painter(),
+        Rect::from_center_size(at, vec2(15.0, 15.0)),
+        color,
+        icon,
+    );
+    let words = |text: &str, font: FontId, color: Color32, room: f32| {
+        let mut job = egui::text::LayoutJob::simple_singleline(text.into(), font, color);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(room);
+        ui.painter().layout_job(job)
+    };
+    let room = rect.width();
+    let head = words(title, FontId::new(14.0, bold()), color, room - 44.0);
+    let body = words(about, FontId::proportional(12.0), t.mute, room - 26.0);
+    ui.painter()
+        .galley(rect.min + vec2(36.0, 8.0), head, t.text);
+    ui.painter()
+        .galley(rect.min + vec2(14.0, 29.0), body, t.mute);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, selected, title));
+    resp.on_hover_text(about)
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// A short word in a coloured field, for a state.
+pub fn badge(ui: &mut Ui, text: &str) {
+    let t = pal(ui);
+    Frame::new()
+        .fill(t.accent_deep)
+        .corner_radius(8.0)
+        .inner_margin(Margin::symmetric(8, 2))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(12.0).color(t.accent));
+        });
 }
 
 /// A wide picture with a name below it, as one large button. The second answer is the star.

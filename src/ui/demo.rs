@@ -1,7 +1,10 @@
 //! Made-up values for pictures of the pages. Nothing here touches a monitor.
 
+use super::pages::setup::Part;
 use crate::display::{Control, Feature, Link, Monitor};
 use crate::ipc::{Method, Phase, Stats};
+use crate::presets::{Library, Look};
+use crate::profile::Profile;
 use crate::state::{FilterState, Settings, Snapshot};
 
 fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
@@ -42,6 +45,18 @@ fn monitor(name: &str, display: &str, primary: bool, refresh: f32) -> Monitor {
     }
 }
 
+/// The open part of the filter tab, for the pictures.
+pub fn part() -> Part {
+    match std::env::var("SCREENLUT_DEMO_PART").as_deref() {
+        Ok("wheels") => Part::Wheels,
+        Ok("light") => Part::Light,
+        Ok("single") => Part::Single,
+        Ok("detail") => Part::Detail,
+        Ok("where") => Part::Where,
+        _ => Part::Pick,
+    }
+}
+
 /// The version of Windows, its build, and the graphics cards.
 pub fn pc() -> ((String, u32), Vec<String>) {
     let windows = "Windows 11 25H2, build 26200".to_string();
@@ -71,13 +86,44 @@ pub fn snapshot() -> Snapshot {
     settings.auto.sdr.brightness = Some(60);
     settings.auto.hdr.look.strength = 50;
     settings.pause_for = vec!["game.exe".into()];
+    let monitors = vec![
+        monitor("Living room screen", "one", true, 144.0),
+        monitor("Second screen", "two", false, 60.0),
+    ];
+    // The filters of the author are only in a release
+    let library = Library::load();
+    let pick = |wanted: &str, other: &str| {
+        let found = library.find(wanted).is_some();
+        let filter = if found { wanted } else { other }.to_string();
+        Look {
+            filter,
+            strength: 85,
+            ..Default::default()
+        }
+    };
+    for (name, look) in [
+        ("Every day", pick("subham-fav-15", "fresh-day")),
+        ("Wizard film night", pick("subham-fav-1", "teal-and-amber")),
+        ("Old black and white films", pick("", "black-and-white")),
+    ] {
+        settings.look = look;
+        let profile = Profile::new(name, &settings, &monitors, true).expect("a good name");
+        settings.profiles.push(profile);
+    }
+    for (i, p) in settings.profiles.iter_mut().enumerate() {
+        p.id = format!("profile-{i}");
+    }
+    settings.start_profile = Some("profile-0".into());
+    settings.profiles[1].clone().load(&mut settings, &monitors);
+    let wheels = &mut settings.look.tweaks.wheels;
+    (wheels.shadows.x, wheels.shadows.y) = (18, -34);
+    (wheels.middle.x, wheels.middle.y) = (-14, 12);
+    (wheels.highlights.x, wheels.highlights.y) = (-30, 26);
+    wheels.highlights.light = 6;
     Snapshot {
         settings,
         filter: FilterState::On(vec![stats("one", 24.0, 51_840), stats("two", 0.0, 312)]),
-        monitors: vec![
-            monitor("Living room screen", "one", true, 144.0),
-            monitor("Second screen", "two", false, 60.0),
-        ],
+        monitors,
         ..Default::default()
     }
 }
