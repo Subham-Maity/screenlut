@@ -19,6 +19,8 @@ pub enum Job {
     Read,
     Set(Feature, i32),
     Restore(Vec<(Feature, i32)>),
+    /// Everything a profile wants
+    Apply(Vec<(Feature, i32)>),
 }
 
 pub enum Answer {
@@ -56,6 +58,10 @@ pub fn run(target: Target, store: Arc<Mutex<Store>>, jobs: Receiver<Job>, tell: 
             Ok(Job::Restore(values)) => {
                 waiting.clear();
                 line.restore(&values);
+            }
+            Ok(Job::Apply(values)) => {
+                waiting.clear();
+                line.apply(&values);
             }
             Err(RecvTimeoutError::Timeout) => {
                 for (feature, value) in std::mem::take(&mut waiting) {
@@ -243,15 +249,80 @@ impl<T: Fn(Answer)> Line<T> {
         (self.tell)(Answer::Control(feature, control));
     }
 
-    /// One setting can move another one that is back already, so everything is checked again.
-    fn restore(&mut self, values: &[(Feature, i32)]) {
-        let mut open: Vec<_> = values.iter().filter(|(f, _)| f.in_monitor()).collect();
+    /// Sets many values at once, after saving every old one.
+    fn apply(&mut self, values: &[(Feature, i32)]) {
+        if self.known.is_empty() {
+            self.read_all();
+        }
+        if self.known.is_empty() {
+            return;
+        }
+        if !self.wait() {
+            (self.tell)(Answer::Problem(self.silent()));
+            return;
+        }
+        let mut wanted: Vec<(Feature, i32)> = Vec::new();
+        for (feature, value) in values {
+            if let Some(control) = self.known.get(feature) {
+                let scale = feature.fact().is_some_and(|f| f.values == Values::Scale);
+                let value = if scale {
+                    (*value).clamp(0, control.max)
+                } else {
+                    *value
+                };
+                wanted.push((*feature, value));
+            }
+        }
+        // Only what is different is touched, and nothing whose old value isn't known
+        let mut old = Vec::new();
+        wanted.retain(|(feature, value)| match self.now_for_sure(*feature) {
+            Some(now) => {
+                if now != *value {
+                    old.push((*feature, now));
+                }
+                true
+            }
+            None => false,
+        });
+        if old.is_empty() {
+            self.read_all();
+            return;
+        }
+        if let Some((feature, _)) = old.iter().find(|(f, _)| f.changes_others()).copied() {
+            // Settings that are right now can still be moved by this one
+            for (feature, now) in self.others(feature) {
+                if old.iter().all(|(f, _)| *f != feature) {
+                    old.push((feature, now));
+                }
+            }
+        }
+        let saved = (self.store.lock().unwrap()).before_changes(&self.target.key, &old);
+        if let Err(problem) = saved {
+            (self.tell)(Answer::Problem(problem));
+            return;
+        }
+        self.write_all(&wanted);
+        let refused = wanted
+            .iter()
+            .filter(|(feature, value)| self.now(*feature) != Some(*value))
+            .count();
+        if refused > 0 {
+            (self.tell)(Answer::Problem(format!(
+                "{} didn't take {refused} of the saved settings. Its picture mode or HDR can lock them.",
+                self.target.name
+            )));
+        }
+        self.read_all();
+    }
+
+    /// One setting can move another one that is right already, so everything is checked again.
+    fn write_all(&self, values: &[(Feature, i32)]) {
         for _ in 0..3 {
             if !self.wait() {
                 break;
             }
             let mut moved = false;
-            for (feature, value) in &open {
+            for (feature, value) in values {
                 if self.now(*feature) != Some(*value) {
                     moved = true;
                     self.write(*feature, *value);
@@ -262,6 +333,12 @@ impl<T: Fn(Answer)> Line<T> {
             }
             std::thread::sleep(PAUSE * 3);
         }
+    }
+
+    fn restore(&mut self, values: &[(Feature, i32)]) {
+        let mut open = values.to_vec();
+        open.retain(|(f, _)| f.in_monitor());
+        self.write_all(&open);
         open.retain(|(feature, value)| {
             let back = self.now(*feature) == Some(*value);
             if back {
@@ -359,6 +436,25 @@ mod tests {
                 failed.push(format!("{name} {feature:?}"));
             }
         }
+        // The way of a profile: several values at once, and back
+        let some: Vec<_> = [Feature::Brightness, Feature::Gamma]
+            .iter()
+            .filter(|f| some.contains(f) && before.contains_key(f))
+            .map(|f| match (f, before[f]) {
+                (Feature::Brightness, c) => (*f, other(&c, 5)),
+                (_, c) if gamma_of(c.value) == Some(220) => (*f, with_gamma(c.value, 240)),
+                (_, c) => (*f, with_gamma(c.value, 220)),
+            })
+            .collect();
+        line.apply(&some);
+        for (feature, value) in &some {
+            if line.now_for_sure(*feature) != Some(*value) {
+                failed.push(format!("{name}: a profile can't set {feature:?}"));
+            }
+        }
+        println!("  profile {some:?}");
+        let saved = store.lock().unwrap().to_restore(&key);
+        line.restore(&saved);
         for (feature, old) in &before {
             let now = line.known.get(feature).map(|c| c.value);
             if now != Some(old.value) {
