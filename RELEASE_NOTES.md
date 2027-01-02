@@ -1,21 +1,20 @@
-This version fixes the grey screen after switching HDR, the dark flash of the filter, and the stop of the film when you pick another filter.
+This version fixes sudden changes of brightness, contrast and colours, also while you only type or work.
 
 ## What was fixed
 
 | Problem | Cause | Now |
 |---|---|---|
-| After switching HDR on, a grey picture covered the screen and stayed | Windows gave only black pictures of the screen, and ScreenLUT put them over everything | The filter goes away before HDR is switched and comes back after about 6 seconds. Black pictures of a screen that isn't black are noticed, and the capture starts again |
-| The graphics driver restarted when HDR went off | On the test PC it happened while the filter was running, and not without it | The filter is closed first, also when HDR is turned off as Windows shuts down |
-| The filter hung after a change of the display | It opened the capture again every few milliseconds, without end | It waits until the display is quiet, then starts again |
-| A short dark flash when the filter started, or when a player went to full screen | The first picture that Windows gives is empty, and it was shown | It is never shown |
-| The film stopped for a moment when you picked another filter | The film waited while the new filter was calculated | The film goes on, and the new filter appears when it is ready |
-| The monitor could be dark for a long time after switching HDR | Not proven. ScreenLUT asked the monitor for its settings in the same moment | It asks nothing until some seconds after the switch |
+| Colours jumped for a moment at menus, tooltips and suggestions | They opened above the filter and were seen without it, 0.26 seconds in the middle on the test PC and up to half a second | Windows reports every new window, and the filter goes above it in a few milliseconds |
+| Brightness, contrast and gamma of the monitor changed 7 to 20 seconds after you picked a profile, one after another | ScreenLUT first read every setting of the monitor, which takes long | Your choice goes first. On two test monitors the values were in after 0.9 to 1.7 seconds |
+| A reset right after a profile could leave values of the profile behind | The reset didn't know yet what the profile was going to change | The reset always wins |
+| The whole picture could lose its filter for about 0.2 seconds over dark programs | ScreenLUT looked for protected video again whenever the title of the window changed, for example with every file in an editor | One look for each program. Browsers and streaming apps are still checked as before |
+| Clarity and grain could disappear on fast monitors | At 180 Hz, a few left out pictures counted as a slow PC | The quality only changes when it could be seen |
 
 **Please switch HDR inside ScreenLUT** (**3. Screen**, **HDR**) while a filter is on. With the Windows settings or `Win+Alt+B`, ScreenLUT can't close the filter in time. Turn the filter off first in that case.
 
 ## How to update
 
-From 0.3.0: **Settings**, **Check now**, then **Install and restart**. From an older version: choose **Exit** in the tray menu of ScreenLUT, then run the new installer. Your settings, profiles and filters stay.
+From 0.3.0 or newer: **Settings**, **Check now**, then **Install and restart**. From an older version: choose **Exit** in the tray menu of ScreenLUT, then run the new installer. Your settings, profiles and filters stay.
 
 ## Download
 
@@ -35,6 +34,7 @@ Get-FileHash .\ScreenLUT-windows-x64.msi
 
 ## Good to know
 
+- The Start menu, the search and some notifications of Windows are always above every program, so they are shown without the filter.
 - Turn the filter off in online games with anti-cheat.
 - Protected video, such as in many streaming apps, can't be filtered. ScreenLUT steps aside there.
 - If a screen stays black, press `Ctrl+Alt+Shift+Backspace`, then `Win+Ctrl+Shift+B`, and please [tell us](https://github.com/Subham-Maity/screenlut/issues).
