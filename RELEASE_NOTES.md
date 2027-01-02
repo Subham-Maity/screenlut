@@ -1,16 +1,22 @@
-This version fixes sudden changes of brightness, contrast and colours, also while you only type or work.
+This version has a new layout: everything is on one page, and a filter and a monitor can't be mixed up any more.
 
-## What was fixed
+## What is new
 
-| Problem | Cause | Now |
-|---|---|---|
-| Colours jumped for a moment at menus, tooltips and suggestions | They opened above the filter and were seen without it, 0.26 seconds in the middle on the test PC and up to half a second | Windows reports every new window, and the filter goes above it in a few milliseconds |
-| Brightness, contrast and gamma of the monitor changed 7 to 20 seconds after you picked a profile, one after another | ScreenLUT first read every setting of the monitor, which takes long | Your choice goes first. On two test monitors the values were in after 0.9 to 1.7 seconds |
-| A reset right after a profile could leave values of the profile behind | The reset didn't know yet what the profile was going to change | The reset always wins |
-| The whole picture could lose its filter for about 0.2 seconds over dark programs | ScreenLUT looked for protected video again whenever the title of the window changed, for example with every file in an editor | One look for each program. Browsers and streaming apps are still checked as before |
-| Clarity and grain could disappear on fast monitors | At 180 Hz, a few left out pictures counted as a slow PC | The quality only changes when it could be seen |
+| Before | Now |
+|---|---|
+| Five tabs, and "All in one" was the last one | One page with three columns: **Filters**, **Filter settings** and **Monitor settings** |
+| Brightness and contrast were in two places, and nothing said which was which | **Filter settings** change the colours of the filter. **Monitor settings** are inside the screen itself, like its own buttons |
+| A saved filter showed all sliders at 0, and later changes only went into the profile | Click a filter, and its own settings open next to it. **Save filter** keeps them, and every profile with that filter gets them too |
+| A filter of the app could be changed, but the change belonged to nothing | It is locked and says so. **Make my own version** gives you a copy where you can change everything |
+| No way to begin with nothing | **New filter** begins with the normal picture |
+| Clicking another filter lost your changes | ScreenLUT asks whether to save them |
+| A menu called "More" | **Rename** and **Delete** are next to the profile. The profile for the start is under **Settings** |
 
-**Please switch HDR inside ScreenLUT** (**3. Screen**, **HDR**) while a filter is on. With the Windows settings or `Win+Alt+B`, ScreenLUT can't close the filter in time. Turn the filter off first in that case.
+The HDR switch is in **Monitor settings**. Another filter for HDR moved to **Settings**.
+
+**Your profiles look the same as before.** Changes that were only inside a profile become a filter under **My filters**, with the name of that profile. Your old settings are kept once in `settings-before-0.4.json`.
+
+**Please switch HDR inside ScreenLUT** while a filter is on. With the Windows settings or `Win+Alt+B`, turn the filter off first.
 
 ## How to update
 
